@@ -1312,6 +1312,10 @@ els.historyScrim.addEventListener('click', closeHistory);
 
 $('about-button').addEventListener('click', openAbout);
 $('about-footer').addEventListener('click', openAbout);
+$('history-about').addEventListener('click', () => {
+  closeHistory();
+  window.setTimeout(openAbout, 260);
+});
 $('about-close').addEventListener('click', closeAbout);
 els.aboutScrim.addEventListener('click', closeAbout);
 

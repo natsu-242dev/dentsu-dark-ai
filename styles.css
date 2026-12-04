@@ -1504,6 +1504,70 @@ body.is-chat .wordmark {
   line-height: 1.55;
 }
 
+.menu-support {
+  margin: 12px 4px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.menu-support-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.menu-support-badge {
+  padding: 2px 7px;
+  border: 1px solid rgba(95, 168, 241, 0.35);
+  border-radius: 999px;
+  background: rgba(95, 168, 241, 0.1);
+  color: #cfe4fb;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+
+.menu-support-title {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.menu-support-copy {
+  margin: 8px 0 10px;
+  color: var(--subtle);
+  font-size: 10.8px;
+  line-height: 1.55;
+}
+
+.menu-support-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.menu-support-button,
+.menu-support-link {
+  display: inline-flex;
+  flex: 1;
+  min-height: 30px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.menu-support-button:hover,
+.menu-support-link:hover {
+  border-color: rgba(95, 168, 241, 0.45);
+  color: #d8e9fb;
+}
+
 /* ---------- À propos ---------- */
 
 .about-panel {

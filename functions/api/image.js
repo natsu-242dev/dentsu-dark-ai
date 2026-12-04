@@ -92,7 +92,8 @@ export async function onRequestPost(context) {
         error:
           error instanceof Error && error.message === 'timeout'
             ? 'La génération prend trop de temps. Réessaie avec une description plus courte.'
-            : 'La génération d’image est indisponible pour le moment. Réessaie dans un instant.'
+            : 'La génération d’image est indisponible pour le moment. Réessaie dans un instant.',
+        debug: error instanceof Error ? error.message : 'UnknownError'
       },
       503
     );
