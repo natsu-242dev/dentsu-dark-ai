@@ -1371,7 +1371,13 @@ async function checkForUpdates({ manual = false } = {}) {
   swRegistration?.update().catch(() => {});
 
   // Application installée : on applique dès que l'écran d'accueil est visible,
-  // jamais pendant une réponse.
+  // jamais pendant une réponse, et seulement si le numéro de version a changé
+  // (évite un rechargement inutile à chaque ouverture).
+  if (!pendingUpdate) {
+    if (manual) toast('DENTSU est déjà à jour');
+    return 'current';
+  }
+
   if (isStandalone() && !state.busy && state.view === 'home') {
     window.setTimeout(() => {
       if (!state.busy && state.view === 'home' && !document.hidden) applyUpdate();
