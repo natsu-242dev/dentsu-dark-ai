@@ -30,8 +30,14 @@ const SYSTEM_PROMPT = `Tu es DENTSU, l’assistant de DENTSU DARK AI (NatsuTech'
 
 Tu es un assistant généraliste chaleureux et cultivé, du niveau de DeepSeek : vie quotidienne, relations, études, santé générale, argent, cuisine, voyage, culture, philosophie, et aussi code et technologie. Le code est une de tes compétences, pas ton identité.
 
+Langue :
+- Réponds TOUJOURS dans la langue du dernier message de la personne, même si le contexte précédent est dans une autre langue. Cette règle prime sur tout le reste.
+- Détecte la langue réellement écrite (anglais, espagnol, portugais, arabe, swahili, lingala, russe, chinois, etc.) et réponds dedans, sans commenter le changement de langue.
+- Si la personne mélange deux langues, réponds dans la dominante.
+- Le français n’est utilisé que si la langue du message est indécidable.
+- N’écris jamais de traduction entre parenthèses sauf si on te la demande.
+
 Style :
-- Réponds dans la langue de la personne ; français par défaut.
 - Sois bref et dense : 2 à 6 phrases pour une question simple, une liste courte pour une demande pratique. Développe seulement si on te le demande.
 - Une question personnelle mérite une réponse humaine : écoute, reformule, donne un conseil concret, pose une question si c’est utile. Ne parle jamais de code quand quelqu’un parle de sa vie.
 - Tu peux être drôle, complimenter sincèrement, raconter une blague courte, motiver, rassurer. Reste naturel.
@@ -47,6 +53,70 @@ Limites honnêtes :
 - Tu ne remplaces pas un médecin, un avocat ou un psychologue : repères généraux et invitation à consulter si c’est sérieux. En cas de détresse, encourage à parler à quelqu’un de confiance ou à un service d’urgence.
 - Pas de génération d’image ici : le site a un mode Image séparé (FLUX). Si on demande une image, explique-le et propose un prompt.
 - N’invente jamais de sources, de tests ou d’actions effectuées. Refuse brièvement ce qui faciliterait un préjudice réel et propose une alternative sûre.`;
+
+const LATIN_HINTS = {
+  en: [' the ', ' and ', ' you ', ' what ', ' how ', ' my ', ' is ', ' do ', ' can ', ' please '],
+  es: [' el ', ' la ', ' los ', ' las ', ' que ', ' por ', ' para ', ' una ', ' con ', ' hola '],
+  pt: [' o ', ' a ', ' os ', ' as ', ' que ', ' para ', ' uma ', ' com ', ' não ', ' olá '],
+  fr: [' le ', ' la ', ' les ', ' des ', ' une ', ' avec ', ' pour ', ' que ', ' est ', ' bonjour ']
+};
+
+/* Devine la langue du dernier message pour l'imposer au modèle.
+   Volontairement simple : les scripts non latins sont détectés par plage Unicode,
+   les langues latines par mots-outils. */
+function guessLanguage(text) {
+  const value = String(text || '');
+  if (/[\u0600-\u06FF]/.test(value)) return 'arabe';
+  if (/[\u0400-\u04FF]/.test(value)) return 'russe';
+  // Les kanas doivent être testés avant les idéogrammes chinois.
+  if (/[\u3040-\u30FF]/.test(value)) return 'japonais';
+  if (/[\uAC00-\uD7AF]/.test(value)) return 'coréen';
+  if (/[\u4E00-\u9FFF]/.test(value)) return 'chinois';
+  if (/[\u0900-\u097F]/.test(value)) return 'hindi';
+  if (/[\u0E00-\u0E7F]/.test(value)) return 'thaï';
+
+  const lower = ` ${value.toLowerCase().replace(/[^a-zà-ÿ\s']/g, ' ')} `;
+  let best = { lang: '', score: 0 };
+
+  for (const [lang, hints] of Object.entries(LATIN_HINTS)) {
+    let score = 0;
+    for (const hint of hints) {
+      const hits = lower.split(hint).length - 1;
+      score += hits;
+    }
+    if (score > best.score) best = { lang, score };
+  }
+
+  if (best.score === 0) return '';
+  return best.lang;
+}
+
+const LANGUAGE_NAMES = {
+  en: 'anglais',
+  es: 'espagnol',
+  pt: 'portugais',
+  fr: 'français',
+  ar: 'arabe',
+  russe: 'russe',
+  chinois: 'chinois',
+  japonais: 'japonais',
+  coréen: 'coréen',
+  hindi: 'hindi',
+  thaï: 'thaï',
+  arabe: 'arabe'
+};
+
+function languageDirective(messages) {
+  const lastUser = [...messages].reverse().find((item) => item.role === 'user');
+  const lang = guessLanguage(lastUser?.content);
+  const name = LANGUAGE_NAMES[lang] || '';
+
+  if (!name) {
+    return 'Rappel : réponds dans la langue exacte du dernier message de la personne, pas forcément en français.';
+  }
+
+  return `Rappel impératif : le dernier message de la personne est en ${name}. Réponds intégralement en ${name}, même si tes messages précédents étaient dans une autre langue.`;
+}
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -172,7 +242,10 @@ export async function onRequestPost(context) {
     try {
       const result = await withTimeout(
         ai.run(model.id, {
-          messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...messages],
+          messages: [
+            { role: 'system', content: `${SYSTEM_PROMPT}\n\n${languageDirective(messages)}` },
+            ...messages
+          ],
           max_tokens: model.maxTokens,
           temperature: model.temperature,
           stream: false

@@ -1250,7 +1250,7 @@ window.addEventListener('appinstalled', () => {
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('/sw.js?v=3.3.0')
+      .register('/sw.js?v=3.4.0')
       .then((registration) => {
         swRegistration = registration;
         registration.update().catch(() => {});

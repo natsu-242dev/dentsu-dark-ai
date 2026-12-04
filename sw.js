@@ -3,7 +3,7 @@
    immédiatement, y compris dans l'application installée (Android, iOS, PC).
    Le cache ne sert qu'en secours hors ligne. */
 
-const CACHE = 'dentsu-v6';
+const CACHE = 'dentsu-v7';
 const VERSION_URL = '/api/version';
 const OFFLINE_FILES = [
   '/',
