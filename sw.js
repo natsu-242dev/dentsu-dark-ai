@@ -1,18 +1,27 @@
 /* DENTSU DARK AI — service worker
-   Réseau d'abord pour le HTML et le JS : une nouvelle version est
-   toujours servie dès qu'elle est déployée. Le cache ne sert qu'en
-   secours hors ligne. */
+   Stratégie : le réseau d'abord. Une nouvelle version déployée est servie
+   immédiatement, y compris dans l'application installée (Android, iOS, PC).
+   Le cache ne sert qu'en secours hors ligne. */
 
-const CACHE = 'dentsu-v4';
-const OFFLINE_FILES = ['/', '/index.html', '/styles.css', '/app.js'];
+const CACHE = 'dentsu-v6';
+const VERSION_URL = '/api/version';
+const OFFLINE_FILES = [
+  '/',
+  '/index.html',
+  '/styles.css',
+  '/app.js',
+  '/manifest.webmanifest',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png'
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
       .then((cache) => cache.addAll(OFFLINE_FILES))
+      .catch(() => undefined)
       .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting())
   );
 });
 
@@ -26,7 +35,9 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data === 'skip-waiting') self.skipWaiting();
+  if (event.data === 'skip-waiting') {
+    event.waitUntil(self.skipWaiting());
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -35,14 +46,21 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  // Les appels IA et les données de version restent toujours en direct.
   if (url.pathname.startsWith('/api/')) return;
 
+  if (url.pathname === VERSION_URL) {
+    event.respondWith(fetch(request, { cache: 'no-store' }).catch(() => caches.match(request)));
+    return;
+  }
+
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-store' })
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(request, copy));
+          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
         }
         return response;
       })

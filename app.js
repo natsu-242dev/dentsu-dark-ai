@@ -41,6 +41,9 @@ const els = {
   confirmScrim: $('confirm-scrim'),
   aboutPanel: $('about-panel'),
   aboutScrim: $('about-scrim'),
+  updatePill: $('update-pill'),
+  updatePillLabel: $('update-pill-label'),
+  updateStatus: $('update-status'),
   installButton: $('install-button'),
   installNote: $('install-note'),
   aboutInstall: $('about-install'),
@@ -1186,7 +1189,7 @@ function closeAbout() {
   if (aboutReturnFocus instanceof HTMLElement) aboutReturnFocus.focus();
 }
 
-/* ---------------- Installation (PWA) ---------------- */
+/* ---------------- Application installable (PWA) ---------------- */
 
 const isStandalone = () =>
   window.matchMedia('(display-mode: standalone)').matches ||
@@ -1247,23 +1250,172 @@ window.addEventListener('appinstalled', () => {
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('/sw.js?v=3.2.0')
+      .register('/sw.js?v=3.3.0')
       .then((registration) => {
-        // Une nouvelle version prend la main immédiatement.
-        registration.addEventListener('updatefound', () => {
-          registration.installing?.addEventListener('statechange', (event) => {
-            if (event.target.state === 'installed') {
-              navigator.serviceWorker.controller?.postMessage('skip-waiting');
-            }
-          });
-        });
+        swRegistration = registration;
         registration.update().catch(() => {});
+        window.setTimeout(() => checkForUpdates(), 2500);
       })
       .catch(() => {
         /* le site reste utilisable sans service worker */
       });
   });
 }
+
+/* ---------------- Mises à jour ---------------- */
+
+const APP_VERSION =
+  document.querySelector('meta[name="app-version"]')?.content?.trim() || '1.0.0';
+
+let swRegistration = null;
+let pendingUpdate = '';
+let updateApplying = false;
+let lastUpdateCheck = 0;
+
+function setUpdateStatus(text) {
+  if (els.updateStatus) els.updateStatus.textContent = text;
+}
+
+function showUpdatePill(version) {
+  if (!els.updatePill) return;
+  els.updatePill.hidden = false;
+  if (els.updatePillLabel) {
+    els.updatePillLabel.textContent = version
+      ? `Mise à jour ${version} prête`
+      : 'Mise à jour prête';
+  }
+  window.requestAnimationFrame(() => els.updatePill.classList.add('is-visible'));
+}
+
+function hideUpdatePill() {
+  if (!els.updatePill) return;
+  els.updatePill.classList.remove('is-visible');
+  window.setTimeout(() => {
+    els.updatePill.hidden = true;
+  }, 200);
+}
+
+async function applyUpdate() {
+  if (updateApplying) return;
+  updateApplying = true;
+
+  setUpdateStatus('Mise à jour…');
+  toast('Mise à jour en cours…');
+
+  // 1. Le nouveau service worker prend la main tout de suite.
+  const registration = swRegistration || (await navigator.serviceWorker?.getRegistration());
+  try {
+    await registration?.update?.();
+  } catch {
+    /* on continue : le rechargement reste la solution */
+  }
+  navigator.serviceWorker?.controller?.postMessage('skip-waiting');
+
+  // 2. On purge les caches applicatifs pour ne pas resservir l'ancienne version.
+  try {
+    const keys = await caches?.keys?.();
+    if (keys?.length) {
+      await Promise.all(keys.filter((key) => key.startsWith('dentsu')).map((key) => caches.delete(key)));
+    }
+  } catch {
+    /* caches indisponibles */
+  }
+
+  // 3. Rechargement propre avec une URL neuve pour contourner tout cache restant.
+  const url = new URL(window.location.href);
+  url.searchParams.set('v', String(Date.now()));
+  window.location.replace(url.toString());
+}
+
+async function checkForUpdates({ manual = false } = {}) {
+  if (updateApplying) return 'applying';
+
+  lastUpdateCheck = Date.now();
+
+  if (manual) setUpdateStatus('Vérification…');
+
+  let data = null;
+
+  try {
+    const response = await fetch(`/api/version?t=${Date.now()}`, { cache: 'no-store' });
+    if (!response.ok) throw new Error('version indisponible');
+    data = await response.json();
+  } catch {
+    if (manual) setUpdateStatus('Impossible de vérifier. Vérifie ta connexion.');
+    return 'offline';
+  }
+
+  const latest = String(data?.version || '').trim();
+  const build = String(data?.build || '').trim();
+
+  if (!latest) {
+    if (manual) setUpdateStatus('Impossible de vérifier. Réessaie plus tard.');
+    return 'unknown';
+  }
+
+  const seenBuild = readSeenBuild();
+  const sameVersion = latest === APP_VERSION;
+  const sameBuild = !build || build === 'local' || build === seenBuild;
+
+  if (sameVersion && sameBuild) {
+    setUpdateStatus(`Version ${APP_VERSION} · à jour`);
+    if (manual) toast('DENTSU est déjà à jour');
+    return 'current';
+  }
+
+  pendingUpdate = sameVersion ? '' : latest;
+  writeSeenBuild(build);
+  setUpdateStatus(`Nouvelle version ${latest} disponible`);
+  showUpdatePill(pendingUpdate);
+
+  swRegistration?.update().catch(() => {});
+
+  // Application installée : on applique dès que l'écran d'accueil est visible,
+  // jamais pendant une réponse.
+  if (isStandalone() && !state.busy && state.view === 'home') {
+    window.setTimeout(() => {
+      if (!state.busy && state.view === 'home' && !document.hidden) applyUpdate();
+    }, 1500);
+  }
+
+  if (manual) toast('Mise à jour prête');
+  return 'available';
+}
+
+function readSeenBuild() {
+  try {
+    return sessionStorage.getItem('dentsu-build') || '';
+  } catch {
+    return '';
+  }
+}
+
+function writeSeenBuild(build) {
+  try {
+    sessionStorage.setItem('dentsu-build', build);
+  } catch {
+    /* stockage indisponible */
+  }
+}
+
+window.addEventListener('load', () => {
+  window.setTimeout(() => checkForUpdates(), 3500);
+
+  // Retour au premier plan (app installée rouverte) : on vérifie les mises à jour.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() - lastUpdateCheck < 45000) return;
+    checkForUpdates();
+  });
+});
+
+// Un nouveau service worker est prêt : on propose la mise à jour.
+navigator.serviceWorker?.addEventListener('message', (event) => {
+  if (event.data?.type === 'update-ready' && !updateApplying) {
+    pendingUpdate = event.data.version || pendingUpdate;
+    showUpdatePill(pendingUpdate);
+  }
+});
 
 /* ---------------- Toast ---------------- */
 
@@ -1451,6 +1603,10 @@ $('history-about').addEventListener('click', () => {
 });
 $('about-close').addEventListener('click', closeAbout);
 els.aboutScrim.addEventListener('click', closeAbout);
+
+$('update-check').addEventListener('click', () => checkForUpdates({ manual: true }));
+$('update-apply').addEventListener('click', applyUpdate);
+$('update-dismiss').addEventListener('click', hideUpdatePill);
 
 [els.installButton, els.aboutInstall, $('install-note-button')].forEach((button) => {
   if (button) button.addEventListener('click', triggerInstall);
