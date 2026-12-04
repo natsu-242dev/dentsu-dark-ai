@@ -3,7 +3,7 @@
    toujours servie dès qu'elle est déployée. Le cache ne sert qu'en
    secours hors ligne. */
 
-const CACHE = 'dentsu-v3';
+const CACHE = 'dentsu-v4';
 const OFFLINE_FILES = ['/', '/index.html', '/styles.css', '/app.js'];
 
 self.addEventListener('install', (event) => {

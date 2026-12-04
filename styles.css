@@ -1356,6 +1356,32 @@ body.is-chat .wordmark {
   font-weight: 600;
 }
 
+.history-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.history-clear {
+  padding: 0 8px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--subtle);
+  font-size: 11.5px;
+  transition:
+    color 140ms var(--ease),
+    background 140ms var(--ease),
+    border-color 140ms var(--ease);
+}
+
+.history-clear:hover {
+  border-color: rgba(241, 120, 120, 0.35);
+  background: rgba(241, 95, 95, 0.1);
+  color: #f19a9a;
+}
+
 .history-list {
   flex: 1;
   overflow-y: auto;
@@ -1369,27 +1395,70 @@ body.is-chat .wordmark {
   line-height: 1.6;
 }
 
-.history-item {
+.history-row {
   display: flex;
-  width: 100%;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px;
+  align-items: stretch;
+  gap: 2px;
   margin-bottom: 4px;
   border: 1px solid transparent;
   border-radius: 10px;
-  background: transparent;
-  color: #c9d2df;
-  text-align: left;
   transition:
     background 140ms var(--ease),
     border-color 140ms var(--ease);
 }
 
-.history-item:hover,
-.history-item[aria-current="true"] {
+.history-row:hover,
+.history-row[aria-current="true"] {
   border-color: var(--line);
   background: var(--surface);
+}
+
+.history-delete {
+  display: grid;
+  width: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--subtle);
+  opacity: 0;
+  transition:
+    opacity 140ms var(--ease),
+    color 140ms var(--ease),
+    background 140ms var(--ease);
+}
+
+.history-row:hover .history-delete,
+.history-row:focus-within .history-delete {
+  opacity: 0.75;
+}
+
+.history-delete:hover,
+.history-delete:focus-visible {
+  background: rgba(241, 95, 95, 0.12);
+  color: #f19a9a;
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .history-delete {
+    opacity: 0.6;
+  }
+}
+
+.history-item {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #c9d2df;
+  text-align: left;
 }
 
 .history-item svg {
@@ -1401,6 +1470,7 @@ body.is-chat .wordmark {
 .history-item-text {
   display: flex;
   min-width: 0;
+  flex: 1;
   flex-direction: column;
   gap: 3px;
 }
@@ -1424,6 +1494,97 @@ body.is-chat .wordmark {
   color: var(--subtle);
   font-size: 10.5px;
   line-height: 1.55;
+}
+
+/* ---------- Confirmation ---------- */
+
+.confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.confirm-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 6, 9, 0.68);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.confirm-card {
+  position: relative;
+  width: min(100%, 340px);
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #0c1016;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  transition:
+    opacity 180ms var(--ease),
+    transform 180ms var(--ease);
+}
+
+.confirm.is-open .confirm-card {
+  opacity: 1;
+  transform: none;
+}
+
+.confirm-card h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.confirm-card p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12.8px;
+  line-height: 1.6;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.confirm-button {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-soft);
+  font-size: 12.5px;
+  transition:
+    background 140ms var(--ease),
+    border-color 140ms var(--ease),
+    color 140ms var(--ease);
+}
+
+.confirm-button:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.confirm-button--danger {
+  border-color: rgba(241, 95, 95, 0.4);
+  background: rgba(241, 95, 95, 0.14);
+  color: #f7b3b3;
+}
+
+.confirm-button--danger:hover {
+  border-color: rgba(241, 95, 95, 0.6);
+  background: rgba(241, 95, 95, 0.22);
+  color: #ffd0d0;
 }
 
 .menu-support {

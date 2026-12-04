@@ -32,6 +32,13 @@ const els = {
   historyPanel: $('history-panel'),
   historyScrim: $('history-scrim'),
   historyList: $('history'),
+  historyClear: $('history-clear'),
+  confirm: $('confirm'),
+  confirmTitle: $('confirm-title'),
+  confirmCopy: $('confirm-copy'),
+  confirmOk: $('confirm-ok'),
+  confirmCancel: $('confirm-cancel'),
+  confirmScrim: $('confirm-scrim'),
   aboutPanel: $('about-panel'),
   aboutScrim: $('about-scrim'),
   installButton: $('install-button'),
@@ -589,7 +596,7 @@ function setView() {
   els.chat.hidden = !isChat;
   document.body.classList.toggle('is-chat', isChat);
   $('composer-dock').hidden = !isChat;
-  $('history-toggle').hidden = !isChat;
+  $('history-toggle').hidden = !(isChat || state.conversations.length > 0);
   $('new-chat').hidden = !isChat;
   updateModeUi();
 }
@@ -925,6 +932,10 @@ function formatDate(timestamp) {
 function renderHistory() {
   els.historyList.replaceChildren();
 
+  if (els.historyClear) {
+    els.historyClear.hidden = state.conversations.length === 0;
+  }
+
   if (!state.conversations.length) {
     const empty = el('p', 'history-empty');
     empty.textContent = 'Tes conversations apparaîtront ici, sur cet appareil uniquement.';
@@ -933,9 +944,11 @@ function renderHistory() {
   }
 
   for (const conversation of state.conversations) {
+    const row = el('div', 'history-row');
+    row.setAttribute('aria-current', String(conversation.id === state.activeId));
+
     const button = el('button', 'history-item');
     button.type = 'button';
-    button.setAttribute('aria-current', String(conversation.id === state.activeId));
     button.addEventListener('click', () => {
       loadConversation(conversation.id);
       closeHistory();
@@ -962,7 +975,111 @@ function renderHistory() {
     text.append(title, date);
 
     button.append(icon, text);
-    els.historyList.append(button);
+    row.append(button, deleteButton(conversation));
+    els.historyList.append(row);
+  }
+}
+
+function deleteButton(conversation) {
+  const remove = el('button', 'history-delete');
+  remove.type = 'button';
+  remove.setAttribute('aria-label', `Supprimer « ${conversation.title || 'cette conversation'} »`);
+  remove.title = 'Supprimer';
+
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('width', '14');
+  icon.setAttribute('height', '14');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('fill', 'none');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M4 7h16M9 7V5h6v2M6 7l1 12h10l1-12M10 11v5M14 11v5');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.6');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  icon.append(path);
+  remove.append(icon);
+
+  remove.addEventListener('click', (event) => {
+    event.stopPropagation();
+    askConfirm({
+      title: 'Supprimer cette discussion ?',
+      copy: `« ${conversation.title || 'Conversation'} » sera retirée de cet appareil. Cette action est définitive.`,
+      label: 'Supprimer',
+      onConfirm: () => deleteConversation(conversation.id)
+    });
+  });
+
+  return remove;
+}
+
+function deleteConversation(id) {
+  state.conversations = state.conversations.filter((item) => item.id !== id);
+  writeConversations(state.conversations);
+
+  if (state.activeId === id) {
+    state.activeId = null;
+    state.messages = [];
+    state.lastModel = '';
+    state.view = 'home';
+    try {
+      localStorage.removeItem(ACTIVE_KEY);
+    } catch {
+      /* stockage indisponible */
+    }
+    els.input.value = '';
+    renderAll();
+    updateComposer();
+  }
+
+  renderHistory();
+  if (!state.conversations.length) closeHistory();
+  toast('Discussion supprimée');
+}
+
+function clearAllConversations() {
+  state.conversations = [];
+  state.activeId = null;
+  state.messages = [];
+  state.lastModel = '';
+  state.view = 'home';
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(ACTIVE_KEY);
+  } catch {
+    /* stockage indisponible */
+  }
+  els.input.value = '';
+  renderAll();
+  updateComposer();
+  renderHistory();
+  closeHistory();
+  toast('Historique effacé');
+}
+
+let confirmAction = null;
+let confirmReturnFocus = null;
+
+function askConfirm({ title, copy, label = 'Supprimer', onConfirm }) {
+  confirmAction = onConfirm;
+  confirmReturnFocus = document.activeElement;
+  els.confirmTitle.textContent = title;
+  els.confirmCopy.textContent = copy;
+  els.confirmOk.textContent = label;
+  els.confirm.hidden = false;
+  window.requestAnimationFrame(() => els.confirm.classList.add('is-open'));
+  els.confirmCancel.focus();
+}
+
+function closeConfirm() {
+  els.confirm.classList.remove('is-open');
+  confirmAction = null;
+  window.setTimeout(() => {
+    els.confirm.hidden = true;
+  }, 180);
+  if (confirmReturnFocus instanceof HTMLElement && !confirmReturnFocus.closest('[hidden]')) {
+    confirmReturnFocus.focus();
   }
 }
 
@@ -1130,7 +1247,7 @@ window.addEventListener('appinstalled', () => {
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('/sw.js?v=3.1.0')
+      .register('/sw.js?v=3.2.0')
       .then((registration) => {
         // Une nouvelle version prend la main immédiatement.
         registration.addEventListener('updatefound', () => {
@@ -1309,6 +1426,23 @@ $('history-toggle').addEventListener('click', openHistory);
 $('history-close').addEventListener('click', closeHistory);
 els.historyScrim.addEventListener('click', closeHistory);
 
+els.historyClear.addEventListener('click', () => {
+  askConfirm({
+    title: 'Effacer tout l’historique ?',
+    copy: 'Toutes les discussions enregistrées sur cet appareil seront supprimées. Cette action est définitive.',
+    label: 'Tout effacer',
+    onConfirm: clearAllConversations
+  });
+});
+
+els.confirmOk.addEventListener('click', () => {
+  const action = confirmAction;
+  closeConfirm();
+  if (typeof action === 'function') action();
+});
+els.confirmCancel.addEventListener('click', closeConfirm);
+els.confirmScrim.addEventListener('click', closeConfirm);
+
 $('about-button').addEventListener('click', openAbout);
 $('about-footer').addEventListener('click', openAbout);
 $('history-about').addEventListener('click', () => {
@@ -1328,6 +1462,10 @@ $('ios-tip-close').addEventListener('click', () => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
+  if (!els.confirm.hidden) {
+    closeConfirm();
+    return;
+  }
   if (!els.aboutPanel.hidden) closeAbout();
   if (!els.historyPanel.hidden) closeHistory();
   if (!els.iosTip.hidden) els.iosTip.hidden = true;
