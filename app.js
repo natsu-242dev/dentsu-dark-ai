@@ -1,0 +1,1117 @@
+/* =========================================================
+   DENTSU DARK AI — logique de l'interface
+   ========================================================= */
+
+const STORAGE_KEY = 'dentsu-dark-ai.conversations.v1';
+const ACTIVE_KEY = 'dentsu-dark-ai.active.v1';
+const MAX_SAVED_CONVERSATIONS = 12;
+const MAX_SAVED_MESSAGES = 30;
+const MAX_CONTEXT_MESSAGES = 14;
+
+const $ = (id) => document.getElementById(id);
+
+const els = {
+  app: $('app'),
+  home: $('home'),
+  chat: $('chat'),
+  chatScroll: $('chat-scroll'),
+  messages: $('messages'),
+  form: $('chat-form'),
+  input: $('message-input'),
+  send: $('send-button'),
+  count: $('character-count'),
+  hint: $('composer-hint'),
+  typing: $('typing-row'),
+  thinkingLabel: $('thinking-label'),
+  thinkingTime: $('thinking-time'),
+  thinkingSteps: $('thinking-steps'),
+  modelChip: $('model-chip'),
+  historyPanel: $('history-panel'),
+  historyScrim: $('history-scrim'),
+  historyList: $('history'),
+  toast: $('toast')
+};
+
+const state = {
+  conversations: readConversations(),
+  activeId: localStorage.getItem(ACTIVE_KEY),
+  messages: [],
+  mode: 'chat',
+  view: 'home',
+  busy: false,
+  lastModel: ''
+};
+
+/* ---------------- Stockage ---------------- */
+
+function readConversations() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    return Array.isArray(saved)
+      ? saved.filter(
+          (item) => item && typeof item.id === 'string' && Array.isArray(item.messages)
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function makeId() {
+  return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+}
+
+function saveConversation() {
+  if (!state.messages.length) return;
+  if (!state.activeId) state.activeId = makeId();
+
+  const firstQuestion = state.messages.find((item) => item.role === 'user')?.content;
+  const conversation = {
+    id: state.activeId,
+    title: (firstQuestion || 'Nouvelle conversation').replace(/\s+/g, ' ').slice(0, 60),
+    messages: state.messages.slice(-MAX_SAVED_MESSAGES),
+    updatedAt: Date.now()
+  };
+
+  state.conversations = [
+    conversation,
+    ...state.conversations.filter((item) => item.id !== state.activeId)
+  ]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, MAX_SAVED_CONVERSATIONS);
+
+  writeConversations(state.conversations);
+
+  try {
+    localStorage.setItem(ACTIVE_KEY, state.activeId);
+  } catch {
+    /* stockage indisponible */
+  }
+  renderHistory();
+}
+
+function writeConversations(conversations) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+  } catch {
+    // Quota dépassé : on retire les images des anciennes conversations.
+    const light = conversations.map((conversation) => ({
+      ...conversation,
+      messages: conversation.messages.map((message) =>
+        message.image ? { ...message, image: '', imageLost: true } : message
+      )
+    }));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(light));
+    } catch {
+      /* on continue sans historique */
+    }
+  }
+}
+
+/* ---------------- Markdown ---------------- */
+
+const escapeHtml = (value) =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+const KEYWORDS = {
+  js: 'const|let|var|function|return|if|else|for|while|do|switch|case|break|continue|class|extends|new|await|async|import|export|from|default|try|catch|finally|throw|typeof|instanceof|of|in|this|super|yield|delete|void|static|get|set|null|undefined|true|false|interface|type|enum|implements|public|private|readonly|as|satisfies',
+  python:
+    'def|class|return|if|elif|else|for|while|break|continue|import|from|as|try|except|finally|raise|with|lambda|yield|global|nonlocal|pass|assert|del|in|is|not|and|or|None|True|False|async|await|self',
+  bash: 'if|then|else|elif|fi|for|while|do|done|case|esac|function|return|export|local|echo|cd|source|sudo|npm|bun|node|python|git|curl|mkdir|rm|cp|mv',
+  css: 'important|media|supports|keyframes|from|to|root|var'
+};
+
+const HIGHLIGHT_SPECS = {
+  js: {
+    re: /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(\b\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?\b)|(\b(?:[\w$]+)\b)(?=\s*\()|(\b(?:[\w$]+)\b)/g,
+    groups: ['com', 'str', 'num', 'fun', 'key']
+  },
+  python: {
+    re: /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(\b\d+(?:\.\d+)?\b)|(\b(?:[\w]+)\b)(?=\s*\()|(\b(?:[\w]+)\b)/g,
+    groups: ['com', 'str', 'num', 'fun', 'key']
+  },
+  bash: {
+    re: /(#[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(\b\d+\b)|(\b(?:[\w.-]+)\b)/g,
+    groups: ['com', 'str', 'num', 'key']
+  },
+  css: {
+    re: /(\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(#[0-9a-fA-F]{3,8}\b|\b\d+(?:\.\d+)?(?:px|rem|em|vh|vw|%|s|ms)?\b)|(--?[a-zA-Z][\w-]*)/g,
+    groups: ['com', 'str', 'num', 'fun']
+  },
+  html: {
+    re: /(<!--[\s\S]*?-->)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(<\/?[a-zA-Z][\w:-]*)|([a-zA-Z-]+)(?==)/g,
+    groups: ['com', 'str', 'tag', 'attr']
+  },
+  json: {
+    re: /("(?:\\.|[^"\\\n])*")\s*:|("(?:\\.|[^"\\\n])*")|(\b\d+(?:\.\d+)?\b)|(\btrue\b|\bfalse\b|\bnull\b)/g,
+    groups: ['key', 'str', 'num', 'key']
+  }
+};
+
+function languageFamily(lang) {
+  const name = String(lang || '').toLowerCase();
+  if (/^(js|jsx|javascript|ts|tsx|typescript|mjs|cjs)$/.test(name)) return 'js';
+  if (/^(py|python)$/.test(name)) return 'python';
+  if (/^(sh|bash|shell|zsh|console|terminal)$/.test(name)) return 'bash';
+  if (/^(css|scss|sass|less)$/.test(name)) return 'css';
+  if (/^(html|xml|svg|vue|svelte)$/.test(name)) return 'html';
+  if (name === 'json' || name === 'jsonc') return 'json';
+  return '';
+}
+
+function highlight(code, lang) {
+  const family = languageFamily(lang);
+  const spec = HIGHLIGHT_SPECS[family];
+  if (!spec) return escapeHtml(code);
+
+  const keywordSet = new Set((KEYWORDS[family] || '').split('|').filter(Boolean));
+  let output = '';
+  let cursor = 0;
+  let match;
+  spec.re.lastIndex = 0;
+
+  while ((match = spec.re.exec(code)) !== null) {
+    output += escapeHtml(code.slice(cursor, match.index));
+
+    let index = 0;
+    for (let group = 1; group < match.length; group += 1) {
+      if (match[group] === undefined) continue;
+      index = group - 1;
+      break;
+    }
+
+    const kind = spec.groups[index] || '';
+    const text = match[0];
+    const isKeyword = kind === 'key' && keywordSet.has(text);
+
+    if (kind === 'key' && !isKeyword && family !== 'json') {
+      output += escapeHtml(text);
+    } else {
+      output += `<span class="tok-${isKeyword ? 'key' : kind}">${escapeHtml(text)}</span>`;
+    }
+
+    cursor = spec.re.lastIndex;
+    if (text === '') spec.re.lastIndex += 1;
+  }
+
+  output += escapeHtml(code.slice(cursor));
+  return output;
+}
+
+function el(tag, className) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  return node;
+}
+
+function safeUrl(raw) {
+  try {
+    const url = new URL(raw, window.location.origin);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+const INLINE_PATTERN =
+  /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|~~[^~\n]+~~|\[[^\]\n]+\]\([^)\s]+\))/g;
+
+function appendInline(parent, text) {
+  let cursor = 0;
+  let match;
+  INLINE_PATTERN.lastIndex = 0;
+
+  while ((match = INLINE_PATTERN.exec(text)) !== null) {
+    if (match.index > cursor) {
+      parent.append(document.createTextNode(text.slice(cursor, match.index)));
+    }
+
+    const token = match[0];
+    let node;
+
+    if (token.startsWith('`')) {
+      node = el('code');
+      node.textContent = token.slice(1, -1);
+    } else if (token.startsWith('**') || token.startsWith('__')) {
+      node = el('strong');
+      node.textContent = token.slice(2, -2);
+    } else if (token.startsWith('~~')) {
+      node = el('del');
+      node.textContent = token.slice(2, -2);
+    } else if (token.startsWith('[')) {
+      const parts = token.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+      const href = parts ? safeUrl(parts[2]) : '';
+      if (parts && href) {
+        node = el('a');
+        node.href = href;
+        node.target = '_blank';
+        node.rel = 'noopener noreferrer';
+        node.textContent = parts[1];
+      }
+    } else {
+      node = el('em');
+      node.textContent = token.slice(1, -1);
+    }
+
+    if (node) parent.append(node);
+    else parent.append(document.createTextNode(token));
+
+    cursor = INLINE_PATTERN.lastIndex;
+  }
+
+  if (cursor < text.length) {
+    parent.append(document.createTextNode(text.slice(cursor)));
+  }
+}
+
+function createCodeBlock(code, lang) {
+  const wrapper = el('div', 'code-block');
+  const head = el('div', 'code-head');
+  const label = el('span', 'code-lang');
+  label.textContent = lang || 'code';
+
+  const copy = el('button', 'code-copy');
+  copy.type = 'button';
+  copy.textContent = 'Copier';
+  copy.addEventListener('click', async () => {
+    const done = await copyText(code);
+    copy.textContent = done ? 'Copié' : 'Impossible';
+    window.setTimeout(() => {
+      copy.textContent = 'Copier';
+    }, 1600);
+  });
+
+  head.append(label, copy);
+
+  const pre = el('pre');
+  const codeEl = el('code');
+  codeEl.innerHTML = highlight(code.replace(/\n$/, ''), lang);
+  pre.append(codeEl);
+  wrapper.append(head, pre);
+  return wrapper;
+}
+
+function isBlockStart(line) {
+  return (
+    /^\s*```/.test(line) ||
+    /^\s*#{1,4}\s+/.test(line) ||
+    /^\s*[-*+]\s+/.test(line) ||
+    /^\s*\d+[.)]\s+/.test(line) ||
+    /^\s*>\s?/.test(line) ||
+    /^\s*(?:---|\*\*\*|___)\s*$/.test(line)
+  );
+}
+
+function markdownToBlocks(text) {
+  const blocks = [];
+  const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
+  let i = 0;
+
+  const flushParagraph = (buffer) => {
+    if (!buffer.length) return;
+    const paragraph = el('p');
+    appendInline(paragraph, buffer.join(' ').trim());
+    blocks.push(paragraph);
+    buffer.length = 0;
+  };
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+
+    const fence = line.match(/^\s*```([^\n`]*)$/);
+    if (fence) {
+      const lang = fence[1].trim().split(/\s+/)[0];
+      const body = [];
+      i += 1;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+        body.push(lines[i]);
+        i += 1;
+      }
+      i += 1;
+      blocks.push(createCodeBlock(body.join('\n'), lang));
+      continue;
+    }
+
+    if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line) && !/^\s*-{3,}\s*$/.test(lines[i + 1] || '')) {
+      blocks.push(el('hr'));
+      i += 1;
+      continue;
+    }
+
+    const heading = line.match(/^\s*(#{1,4})\s+(.*)$/);
+    if (heading) {
+      const node = el(heading[1].length <= 2 ? 'h2' : 'h3');
+      appendInline(node, heading[2]);
+      blocks.push(node);
+      i += 1;
+      continue;
+    }
+
+    if (/^\s*>\s?/.test(line)) {
+      const quote = el('blockquote');
+      const body = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        body.push(lines[i].replace(/^\s*>\s?/, ''));
+        i += 1;
+      }
+      appendInline(quote, body.join(' '));
+      blocks.push(quote);
+      continue;
+    }
+
+    const tableSeparator = (lines[i + 1] || '').trim();
+    if (line.includes('|') && /^\|?[\s:-]*\|[\s:|-]*$/.test(tableSeparator)) {
+      const parseRow = (row) =>
+        row
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((cell) => cell.trim());
+
+      const table = el('table');
+      const thead = el('thead');
+      const headRow = el('tr');
+      for (const cell of parseRow(line)) {
+        const th = el('th');
+        appendInline(th, cell);
+        headRow.append(th);
+      }
+      thead.append(headRow);
+      table.append(thead);
+
+      const tbody = el('tbody');
+      i += 2;
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
+        const row = el('tr');
+        for (const cell of parseRow(lines[i])) {
+          const td = el('td');
+          appendInline(td, cell);
+          row.append(td);
+        }
+        tbody.append(row);
+        i += 1;
+      }
+      table.append(tbody);
+      blocks.push(table);
+      continue;
+    }
+
+    if (/^\s*[-*+]\s+/.test(line)) {
+      const list = el('ul');
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+        const item = el('li');
+        appendInline(item, lines[i].replace(/^\s*[-*+]\s+/, ''));
+        list.append(item);
+        i += 1;
+      }
+      blocks.push(list);
+      continue;
+    }
+
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      const list = el('ol');
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+        const item = el('li');
+        appendInline(item, lines[i].replace(/^\s*\d+[.)]\s+/, ''));
+        list.append(item);
+        i += 1;
+      }
+      blocks.push(list);
+      continue;
+    }
+
+    const buffer = [];
+    while (i < lines.length && lines[i].trim() && (buffer.length === 0 || !isBlockStart(lines[i]))) {
+      if (buffer.length > 0 && /^\s*(?:---|\*\*\*|___)\s*$/.test(lines[i])) break;
+      buffer.push(lines[i].trim());
+      i += 1;
+    }
+    flushParagraph(buffer);
+  }
+
+  return blocks;
+}
+
+function renderMarkdown(text, container = document.createDocumentFragment()) {
+  const target = container;
+  for (const block of markdownToBlocks(text)) target.append(block);
+  return target;
+}
+
+/* ---------------- Messages ---------------- */
+
+function reasoningBlock(text) {
+  const details = el('details', 'reasoning');
+  const summary = el('summary');
+  summary.textContent = 'Raisonnement de DENTSU';
+  const body = el('div', 'reasoning-body');
+  body.textContent = text.length > 2200 ? `${text.slice(0, 2200).trim()}…` : text;
+  details.append(summary, body);
+  return details;
+}
+
+function imageBlock(message, index) {
+  const wrapper = el('div', 'generated');
+
+  if (message.image) {
+    const img = document.createElement('img');
+    img.src = message.image;
+    img.alt = message.prompt ? `Image générée : ${message.prompt}` : 'Image générée par DENTSU';
+    img.loading = 'lazy';
+    wrapper.append(img);
+  } else {
+    const missing = el('div', 'reasoning-body');
+    missing.textContent =
+      'Cette image n’est plus conservée dans le navigateur. Tu peux la régénérer.';
+    wrapper.append(missing);
+  }
+
+  const bar = el('div', 'generated-bar');
+  const prompt = el('p', 'generated-prompt');
+  prompt.textContent = message.prompt || '';
+
+  const actions = el('div', 'generated-actions');
+
+  if (message.image) {
+    const download = el('a');
+    download.href = message.image;
+    download.download = 'dentsu-image.jpg';
+    download.textContent = 'Télécharger';
+    actions.append(download);
+  }
+
+  if (index === state.messages.length - 1) {
+    const again = el('button');
+    again.type = 'button';
+    again.textContent = 'Régénérer';
+    again.addEventListener('click', () => {
+      if (state.busy) return;
+      state.mode = 'image';
+      regenerate();
+    });
+    actions.append(again);
+  }
+
+  bar.append(prompt, actions);
+  wrapper.append(bar);
+  return wrapper;
+}
+
+function createMessageElement(message, index, options = {}) {
+  const row = el('article', `msg msg--${message.role}`);
+  row.style.setProperty('--i', String(Math.min(index, 7)));
+  if (message.error) row.classList.add('is-error');
+
+  if (message.role === 'user') {
+    const bubble = el('div', 'bubble');
+    bubble.textContent = message.content;
+    row.append(bubble);
+    return row;
+  }
+
+  if (message.reasoning) row.append(reasoningBlock(message.reasoning));
+  if (message.image || message.imagePrompt) row.append(imageBlock(message, index));
+
+  if (message.content) {
+    const bubble = el('div', options.error ? 'bubble' : 'bubble prose');
+    if (options.error) bubble.textContent = message.content;
+    else bubble.append(renderMarkdown(message.content));
+    row.append(bubble);
+  }
+
+  if (options.actions !== false && message.content && !message.error) {
+    row.append(messageActions(message, index));
+  }
+
+  return row;
+}
+
+function messageActions(message, index) {
+  const actions = el('div', 'msg-actions');
+
+  const copy = el('button', 'msg-action');
+  copy.type = 'button';
+  copy.textContent = 'Copier';
+  copy.addEventListener('click', async () => {
+    const done = await copyText(message.content);
+    copy.textContent = done ? 'Copié' : 'Impossible';
+    window.setTimeout(() => {
+      copy.textContent = 'Copier';
+    }, 1600);
+  });
+  actions.append(copy);
+
+  const isLast = index === state.messages.length - 1;
+  if (isLast) {
+    const redo = el('button', 'msg-action');
+    redo.type = 'button';
+    redo.textContent = 'Régénérer';
+    redo.addEventListener('click', () => regenerate());
+    actions.append(redo);
+  }
+
+  return actions;
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.append(area);
+      area.select();
+      const ok = document.execCommand('copy');
+      area.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/* ---------------- Vue ---------------- */
+
+function setView() {
+  const isChat = state.view === 'chat' && state.messages.length > 0;
+  els.home.hidden = isChat;
+  els.chat.hidden = !isChat;
+  document.body.classList.toggle('is-chat', isChat);
+  updateModeUi();
+}
+
+function renderAll() {
+  els.messages.replaceChildren();
+  state.messages.forEach((message, index) => {
+    els.messages.append(createMessageElement(message, index));
+  });
+  setView();
+  if (state.view === 'chat') scrollToBottom(false);
+}
+
+function scrollToBottom(smooth = true) {
+  window.requestAnimationFrame(() => {
+    els.chatScroll.scrollTo({
+      top: els.chatScroll.scrollHeight,
+      behavior: smooth ? 'smooth' : 'auto'
+    });
+  });
+}
+
+function nearBottom() {
+  const { scrollTop, scrollHeight, clientHeight } = els.chatScroll;
+  return scrollHeight - (scrollTop + clientHeight) < 220;
+}
+
+function updateComposer() {
+  els.count.textContent = `${els.input.value.length} / 6000`;
+  els.input.style.height = 'auto';
+  els.input.style.height = `${Math.min(els.input.scrollHeight, 180)}px`;
+  els.send.disabled = state.busy || !els.input.value.trim();
+}
+
+function placeholderForMode() {
+  return state.mode === 'image'
+    ? 'Décris l’image que tu veux générer…'
+    : 'Décris ce que tu veux construire…';
+}
+
+function updateModeUi() {
+  document.querySelectorAll('.mode').forEach((button) => {
+    button.setAttribute('aria-checked', String(button.dataset.mode === state.mode));
+  });
+
+  els.input.placeholder = placeholderForMode();
+
+  if (state.mode === 'image') {
+    els.modelChip.hidden = false;
+    els.modelChip.textContent = 'FLUX';
+    els.hint.textContent =
+      'Entrée pour générer · une image par demande, format carré large';
+  } else {
+    els.modelChip.hidden = !state.lastModel || !state.messages.length;
+    els.modelChip.textContent = state.lastModel || '';
+    els.hint.textContent =
+      'Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne';
+  }
+}
+
+/* ---------------- Indicateur de réflexion ---------------- */
+
+const THINKING_STEPS = [
+  'Je lis la demande',
+  'Je rassemble le contexte',
+  'Je construis la réponse',
+  'Je relis le code'
+];
+
+let thinkingTimer = null;
+let thinkingStart = 0;
+let stepTimer = null;
+
+function startThinking() {
+  els.typing.hidden = false;
+  els.thinkingSteps.replaceChildren();
+  thinkingStart = performance.now();
+
+  const tick = () => {
+    const elapsed = (performance.now() - thinkingStart) / 1000;
+    els.thinkingTime.textContent = `${elapsed.toFixed(1).replace('.', ',')} s`;
+  };
+  tick();
+  thinkingTimer = window.setInterval(tick, 120);
+
+  let step = 0;
+  const showStep = () => {
+    const line = el('span');
+    line.textContent = THINKING_STEPS[step % THINKING_STEPS.length];
+    els.thinkingSteps.replaceChildren(line);
+    step += 1;
+  };
+  showStep();
+  stepTimer = window.setInterval(showStep, 1500);
+
+  scrollToBottom();
+}
+
+function stopThinking() {
+  els.typing.hidden = true;
+  window.clearInterval(thinkingTimer);
+  window.clearInterval(stepTimer);
+  thinkingTimer = null;
+  stepTimer = null;
+}
+
+const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+/* ---------------- Envoi ---------------- */
+
+async function postJson(url, payload) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error('Le serveur a renvoyé une réponse illisible.');
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      typeof data?.error === 'string' ? data.error : `La demande a échoué (erreur ${response.status}).`
+    );
+  }
+
+  return data;
+}
+
+function apiMessages() {
+  return state.messages
+    .filter(
+      (message) =>
+        (message.role === 'user' || message.role === 'assistant') &&
+        typeof message.content === 'string' &&
+        message.content.trim() &&
+        !message.error
+    )
+    .slice(-MAX_CONTEXT_MESSAGES)
+    .map((message) => ({ role: message.role, content: message.content }));
+}
+
+async function submit(rawText, options = {}) {
+  const text = rawText.trim();
+  if (!text || state.busy) return;
+
+  const mode = options.mode || state.mode;
+
+  if (!options.reuse) {
+    state.messages.push({ role: 'user', content: text, mode });
+    els.input.value = '';
+    updateComposer();
+    els.messages.append(
+      createMessageElement(state.messages[state.messages.length - 1], state.messages.length - 1)
+    );
+  } else {
+    while (els.messages.children.length > state.messages.length) {
+      els.messages.lastElementChild.remove();
+    }
+  }
+
+  state.view = 'chat';
+  state.busy = true;
+  updateComposer();
+  setView();
+  startThinking();
+  saveConversation();
+
+  try {
+    if (mode === 'image') {
+      await runImage(text);
+    } else {
+      await runChat(text);
+    }
+  } catch (error) {
+    stopThinking();
+    const message =
+      error instanceof Error && error.message
+        ? error.message
+        : 'Impossible de joindre DENTSU. Vérifie ta connexion et réessaie.';
+    await appendAssistant({ role: 'assistant', content: message, error: true });
+  } finally {
+    state.busy = false;
+    updateComposer();
+    saveConversation();
+    updateModeUi();
+  }
+}
+
+async function runChat(text) {
+  const startedAt = performance.now();
+  const data = await postJson('/api/chat', { messages: apiMessages() });
+
+  if (typeof data?.reply !== 'string' || !data.reply.trim()) {
+    throw new Error('DENTSU n’a pas renvoyé de réponse. Réessaie.');
+  }
+
+  // On laisse le raisonnement respirer, même quand la réponse arrive vite.
+  const elapsed = performance.now() - startedAt;
+  if (elapsed < 900) await wait(900 - elapsed);
+
+  stopThinking();
+
+  const message = {
+    role: 'assistant',
+    content: data.reply.trim(),
+    reasoning: typeof data.reasoning === 'string' ? data.reasoning.trim() : ''
+  };
+
+  state.messages.push(message);
+  if (typeof data.model === 'string' && data.model) {
+    state.lastModel = data.model;
+    updateModeUi();
+  }
+
+  await appendAssistant(message, { animate: true });
+  saveConversation();
+}
+
+async function runImage(prompt) {
+  const data = await postJson('/api/image', { prompt });
+  if (typeof data?.image !== 'string' || !data.image.startsWith('data:image')) {
+    throw new Error('Aucune image n’a été renvoyée. Réessaie avec une autre description.');
+  }
+
+  stopThinking();
+  const message = {
+    role: 'assistant',
+    content: '',
+    image: data.image,
+    prompt: data.prompt || prompt
+  };
+  state.messages.push(message);
+  state.view = 'chat';
+
+  els.messages.append(createMessageElement(message, state.messages.length - 1, { actions: false }));
+  setView();
+  scrollToBottom();
+  saveConversation();
+}
+
+async function appendAssistant(message, options = {}) {
+  const node = createMessageElement(message, state.messages.length - 1, {
+    error: Boolean(message.error),
+    actions: false
+  });
+  els.messages.append(node);
+
+  const bubble = node.querySelector('.bubble.prose');
+  if (bubble && options.animate) {
+    const blocks = markdownToBlocks(message.content);
+    bubble.replaceChildren();
+    for (const block of blocks) {
+      block.classList.add('block-in');
+      bubble.append(block);
+      if (nearBottom()) scrollToBottom(false);
+      await wait(blocks.length > 14 ? 26 : 48);
+    }
+  }
+
+  if (!message.error && message.content) {
+    node.append(messageActions(message, state.messages.length - 1));
+  }
+
+  if (nearBottom()) scrollToBottom();
+}
+
+function regenerate() {
+  if (state.busy) return;
+
+  let lastUserIndex = -1;
+  for (let index = state.messages.length - 1; index >= 0; index -= 1) {
+    if (state.messages[index].role === 'user') {
+      lastUserIndex = index;
+      break;
+    }
+  }
+  if (lastUserIndex < 0) return;
+
+  const lastUser = state.messages[lastUserIndex];
+  state.messages = state.messages.slice(0, lastUserIndex + 1);
+  state.mode = lastUser.mode === 'image' ? 'image' : 'chat';
+  state.view = 'chat';
+  updateModeUi();
+  submit(lastUser.content, { reuse: true, mode: state.mode });
+}
+
+/* ---------------- Historique ---------------- */
+
+function formatDate(timestamp) {
+  const date = new Date(timestamp || Date.now());
+  const today = new Date();
+  const sameDay = date.toDateString() === today.toDateString();
+  if (sameDay) return 'Aujourd’hui';
+
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) return 'Hier';
+
+  return date.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
+}
+
+function renderHistory() {
+  els.historyList.replaceChildren();
+
+  if (!state.conversations.length) {
+    const empty = el('p', 'history-empty');
+    empty.textContent = 'Tes conversations apparaîtront ici, sur cet appareil uniquement.';
+    els.historyList.append(empty);
+    return;
+  }
+
+  for (const conversation of state.conversations) {
+    const button = el('button', 'history-item');
+    button.type = 'button';
+    button.setAttribute('aria-current', String(conversation.id === state.activeId));
+    button.addEventListener('click', () => {
+      loadConversation(conversation.id);
+      closeHistory();
+    });
+
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('width', '15');
+    icon.setAttribute('height', '15');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('fill', 'none');
+    icon.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M5 6h14M5 12h8M5 18h5');
+    path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', '1.7');
+    path.setAttribute('stroke-linecap', 'round');
+    icon.append(path);
+
+    const text = el('span', 'history-item-text');
+    const title = el('span', 'history-title');
+    title.textContent = conversation.title || 'Conversation';
+    const date = el('span', 'history-date');
+    date.textContent = formatDate(conversation.updatedAt);
+    text.append(title, date);
+
+    button.append(icon, text);
+    els.historyList.append(button);
+  }
+}
+
+let historyReturnFocus = null;
+
+function openHistory() {
+  historyReturnFocus = document.activeElement;
+  els.historyPanel.hidden = false;
+  els.historyScrim.hidden = false;
+  window.requestAnimationFrame(() => {
+    els.historyPanel.classList.add('is-open');
+    els.historyScrim.classList.add('is-visible');
+  });
+  $('history-close').focus();
+}
+
+function closeHistory() {
+  els.historyPanel.classList.remove('is-open');
+  els.historyScrim.classList.remove('is-visible');
+  window.setTimeout(() => {
+    els.historyPanel.hidden = true;
+    els.historyScrim.hidden = true;
+  }, 260);
+  if (historyReturnFocus instanceof HTMLElement) historyReturnFocus.focus();
+}
+
+function loadConversation(id) {
+  const conversation = state.conversations.find((item) => item.id === id);
+  if (!conversation) return;
+
+  state.activeId = conversation.id;
+  state.messages = conversation.messages
+    .filter(
+      (item) =>
+        item &&
+        (item.role === 'user' || item.role === 'assistant') &&
+        (typeof item.content === 'string' || typeof item.image === 'string')
+    )
+    .slice(-MAX_SAVED_MESSAGES);
+
+  state.view = 'chat';
+  try {
+    localStorage.setItem(ACTIVE_KEY, state.activeId);
+  } catch {
+    /* stockage indisponible */
+  }
+
+  renderAll();
+  renderHistory();
+}
+
+function startNewConversation() {
+  state.activeId = null;
+  state.messages = [];
+  state.lastModel = '';
+  state.mode = 'chat';
+  try {
+    localStorage.removeItem(ACTIVE_KEY);
+  } catch {
+    /* stockage indisponible */
+  }
+  setView();
+  renderHistory();
+  els.input.value = '';
+  updateComposer();
+  els.input.focus({ preventScroll: true });
+}
+
+/* ---------------- Toast ---------------- */
+
+let toastTimer = null;
+
+function toast(text) {
+  els.toast.textContent = text;
+  els.toast.classList.add('is-visible');
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => els.toast.classList.remove('is-visible'), 2400);
+}
+
+/* ---------------- Révélation au scroll ---------------- */
+
+let revealObserver = null;
+
+function setupReveals() {
+  const items = [...document.querySelectorAll('.reveal')];
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (reduce) {
+    items.forEach((item) => item.classList.add('is-visible'));
+    return;
+  }
+
+  if (!('IntersectionObserver' in window)) {
+    items.forEach((item) => item.classList.add('is-visible'));
+    return;
+  }
+
+  revealObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('is-visible');
+        revealObserver.unobserve(entry.target);
+      }
+    },
+    { rootMargin: '0px 0px -8% 0px', threshold: 0.08 }
+  );
+
+  const heroItems = items.filter((item) => item.closest('.hero'));
+  heroItems.forEach((item, index) => {
+    item.style.setProperty('--delay', String(index));
+    window.requestAnimationFrame(() => item.classList.add('is-visible'));
+  });
+
+  items
+    .filter((item) => !item.closest('.hero'))
+    .forEach((item, index) => {
+      item.style.setProperty('--delay', String(index % 4));
+      revealObserver.observe(item);
+    });
+}
+
+/* ---------------- Événements ---------------- */
+
+els.form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  submit(els.input.value);
+});
+
+els.input.addEventListener('input', updateComposer);
+
+els.input.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    if (els.input.value.trim() && !state.busy) els.form.requestSubmit();
+  }
+});
+
+document.querySelectorAll('.mode').forEach((button) => {
+  button.addEventListener('click', () => {
+    if (state.busy) return;
+    state.mode = button.dataset.mode === 'image' ? 'image' : 'chat';
+    updateModeUi();
+    els.input.focus({ preventScroll: true });
+  });
+});
+
+$('new-chat').addEventListener('click', startNewConversation);
+$('history-toggle').addEventListener('click', openHistory);
+$('history-close').addEventListener('click', closeHistory);
+els.historyScrim.addEventListener('click', closeHistory);
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !els.historyPanel.hidden) closeHistory();
+});
+
+els.chatScroll.addEventListener('scroll', () => {
+  els.chatScroll.dataset.stick = nearBottom() ? 'true' : 'false';
+});
+
+/* ---------------- Démarrage ---------------- */
+
+setupReveals();
+renderHistory();
+updateModeUi();
+
+const saved = state.conversations.find((item) => item.id === state.activeId);
+if (saved) {
+  loadConversation(saved.id);
+} else {
+  state.activeId = null;
+  state.messages = [];
+  renderAll();
+  els.chatScroll.dataset.stick = 'true';
+}
+
+updateComposer();
