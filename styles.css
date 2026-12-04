@@ -1296,11 +1296,11 @@ body.is-chat .wordmark {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(5, 7, 10, 0.86);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(5, 7, 10, 0.55);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   opacity: 0;
-  transition: opacity 260ms var(--ease);
+  transition: opacity 200ms var(--ease);
 }
 
 .loading.is-visible {
@@ -1309,74 +1309,32 @@ body.is-chat .wordmark {
 
 .loading-inner {
   display: flex;
-  width: min(100%, 360px);
   flex-direction: column;
   align-items: center;
+  gap: 14px;
   text-align: center;
 }
 
-.loading-logo {
-  display: grid;
-  place-items: center;
-  animation: loading-float 2.4s ease-in-out infinite;
+.loading-ring {
+  display: block;
+  width: 34px;
+  height: 34px;
+  border: 2px solid rgba(219, 233, 251, 0.14);
+  border-top-color: #dbe9fb;
+  border-right-color: rgba(95, 168, 241, 0.8);
+  border-radius: 50%;
+  animation: loading-ring 0.8s linear infinite;
 }
 
-.loading-logo .ddi {
-  width: 92px;
-  height: 92px;
-}
-
-@keyframes loading-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-6px);
-  }
-}
-
-.loading-title {
-  margin: 20px 0 0;
-  font-family: var(--font-display);
-  font-size: 1.02rem;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-
-.loading-track {
-  position: relative;
-  width: 176px;
-  height: 2px;
-  margin-top: 16px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.loading-track span {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 42%;
-  height: 100%;
-  border-radius: 2px;
-  background: linear-gradient(90deg, transparent, var(--blue-soft), transparent);
-  animation: loading-slide 1.25s var(--ease) infinite;
-}
-
-@keyframes loading-slide {
-  from {
-    transform: translateX(-110%);
-  }
+@keyframes loading-ring {
   to {
-    transform: translateX(360%);
+    transform: rotate(360deg);
   }
 }
 
 .loading-step {
-  margin: 12px 0 0;
-  color: var(--subtle);
+  margin: 0;
+  color: #9fb6d1;
   font-family: var(--font-mono);
   font-size: 10.8px;
   letter-spacing: 0.02em;

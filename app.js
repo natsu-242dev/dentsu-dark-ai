@@ -665,41 +665,34 @@ function updateModeUi() {
 
 /* ---------------- Écran de chargement ---------------- */
 
-const LOADING_STEPS = [
-  'Ouverture de la conversation',
-  'Préparation du contexte',
-  'Envoi de ta demande',
-  'Connexion au moteur IA'
-];
+let loadingHideTimer = null;
+let loadingAutoTimer = null;
 
-let loadingTimers = [];
+function showLoading(duration = 1000) {
+  const bar = els.loading;
+  if (!bar) return;
 
-function showLoading(duration = 1250) {
-  els.loading.hidden = false;
-  els.loading.classList.remove('is-visible');
-  window.requestAnimationFrame(() => els.loading.classList.add('is-visible'));
+  window.clearTimeout(loadingHideTimer);
+  window.clearTimeout(loadingAutoTimer);
 
-  loadingTimers.forEach((timer) => window.clearTimeout(timer));
-  loadingTimers = [];
+  bar.hidden = false;
+  bar.classList.remove('is-visible');
+  window.requestAnimationFrame(() => bar.classList.add('is-visible'));
 
-  LOADING_STEPS.forEach((step, index) => {
-    if (index === 0) {
-      els.loadingStep.textContent = step;
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      els.loadingStep.textContent = step;
-    }, (duration / LOADING_STEPS.length) * index);
-    loadingTimers.push(timer);
-  });
+  // Filet de sécurité : l'anneau ne doit jamais rester bloqué à l'écran.
+  loadingAutoTimer = window.setTimeout(() => hideLoading(), duration);
 }
 
 function hideLoading() {
-  els.loading.classList.remove('is-visible');
-  const timer = window.setTimeout(() => {
-    els.loading.hidden = true;
-  }, 260);
-  loadingTimers.push(timer);
+  const bar = els.loading;
+  if (!bar) return;
+
+  window.clearTimeout(loadingAutoTimer);
+  bar.classList.remove('is-visible');
+  window.clearTimeout(loadingHideTimer);
+  loadingHideTimer = window.setTimeout(() => {
+    bar.hidden = true;
+  }, 200);
 }
 
 /* ---------------- Indicateur de réflexion ---------------- */
@@ -813,6 +806,7 @@ async function submit(rawText, options = {}) {
     else await runChat();
   } catch (error) {
     stopThinking();
+    hideLoading();
     const message =
       error instanceof Error && error.message
         ? error.message
@@ -1203,7 +1197,6 @@ function injectLogos() {
   };
 
   clone($('hero-logo'));
-  clone($('loading-logo'));
   clone($('about-logo'));
 }
 
@@ -1262,7 +1255,9 @@ els.heroForm.addEventListener('submit', (event) => {
   event.preventDefault();
   const text = els.heroInput.value.trim();
   if (!text || state.busy) return;
-  showLoading(1100);
+
+  showLoading(900);
+  // La conversation apparaît tout de suite derrière l'anneau, l'IA démarre déjà.
   submit(text);
 });
 
@@ -1299,7 +1294,7 @@ document.querySelectorAll('[data-prompt]').forEach((button) => {
     updateModeUi();
     els.heroInput.value = prompt;
     updateComposer();
-    showLoading(1000);
+    showLoading(900);
     submit(prompt);
   });
 });
