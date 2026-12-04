@@ -2,13 +2,32 @@
 <html lang="fr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#08090c" />
+    <meta name="color-scheme" content="dark" />
     <meta
       name="description"
-      content="DENTSU DARK AI : un assistant qui écrit du code, explique et génère des images. Créé par NatsuTech's / Alva'sDev."
+      content="DENTSU DARK AI, l’assistant de NatsuTech's / Alva'sDev : code, explications et images générées."
     />
-    <title>DENTSU DARK AI — Code, réponses et images</title>
+    <title>DENTSU DARK AI — Assistant IA</title>
+
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon-192.png" sizes="192x192" type="image/png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="DENTSU" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="application-name" content="DENTSU DARK AI" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="DENTSU DARK AI" />
+    <meta
+      property="og:description"
+      content="Pose ta question, DENTSU écrit le code, explique et génère des images."
+    />
+    <meta property="og:image" content="/icons/icon-512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -17,192 +36,227 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" defer></script>
   </head>
 
   <body>
     <div class="ambient" aria-hidden="true">
-      <span class="ambient-glow ambient-glow--ember"></span>
-      <span class="ambient-glow ambient-glow--plum"></span>
+      <span class="ambient-glow ambient-glow--blue"></span>
+      <span class="ambient-glow ambient-glow--ice"></span>
       <span class="ambient-grid"></span>
       <span class="ambient-grain"></span>
     </div>
 
-    <a class="skip-link" href="#messages">Aller à la conversation</a>
+    <a class="skip-link" href="#message-input">Aller à la saisie</a>
+
+    <template id="brand-logo-template">
+      <svg class="ddi" viewBox="0 0 128 128" role="img" aria-label="Logo DDI de DENTSU DARK AI">
+        <defs>
+          <linearGradient id="ddiFill" x1="16" y1="26" x2="112" y2="104" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#FFFFFF" />
+            <stop offset="0.5" stop-color="#DFEDFF" />
+            <stop offset="1" stop-color="#7FB8F5" />
+          </linearGradient>
+          <linearGradient id="ddiTile" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#12161f" />
+            <stop offset="1" stop-color="#07090d" />
+          </linearGradient>
+          <linearGradient id="ddiSheen" x1="0" y1="0" x2="0.4" y2="1">
+            <stop offset="0" stop-color="#ffffff" stop-opacity="0.14" />
+            <stop offset="0.55" stop-color="#ffffff" stop-opacity="0" />
+          </linearGradient>
+          <filter id="ddiGlow" x="-45%" y="-45%" width="190%" height="190%">
+            <feGaussianBlur stdDeviation="6" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+
+        <rect x="4" y="4" width="120" height="120" rx="34" fill="url(#ddiTile)" />
+        <rect x="4" y="4" width="120" height="120" rx="34" fill="none" stroke="#ffffff" stroke-opacity="0.12" />
+        <rect x="8" y="8" width="112" height="112" rx="30" fill="url(#ddiSheen)" />
+
+        <g class="ddi-letters" fill="url(#ddiFill)" fill-rule="evenodd" filter="url(#ddiGlow)">
+          <path d="M20 36h12a23 23 0 0 1 0 46H20V36Zm8 9v28h4a14 14 0 0 0 0-28h-4Z" />
+          <path d="M59 36h12a23 23 0 0 1 0 46H59V36Zm8 9v28h4a14 14 0 0 0 0-28h-4Z" />
+          <rect x="98" y="36" width="10" height="46" rx="5" />
+        </g>
+      </svg>
+    </template>
 
     <header class="topbar">
-      <div class="topbar-brand">
-        <span class="wordmark">DENTSU<span class="wordmark-light">DARK AI</span></span>
-      </div>
+      <button class="topbar-back" id="back-home" type="button" aria-label="Retour à l’accueil">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M15 5 8 12l7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>Accueil</span>
+      </button>
+
+      <span class="wordmark" id="wordmark">DENTSU<span class="wordmark-light">DARK AI</span></span>
 
       <div class="topbar-actions">
-        <span class="model-chip" id="model-chip" hidden>DeepSeek R1</span>
-        <button class="icon-button" id="history-toggle" type="button" aria-haspopup="dialog">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M4 7h16M4 12h10M4 17h7"
-              stroke="currentColor"
-              stroke-width="1.7"
-              stroke-linecap="round"
-            />
+        <span class="model-chip" id="model-chip" hidden>GLM 4.7</span>
+        <button class="icon-button" id="install-button" type="button" hidden>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Installer</span>
+        </button>
+        <button class="icon-button" id="about-button" type="button" aria-haspopup="dialog">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.6" />
+            <path d="M12 11v5.5M12 7.6v.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <span>À propos</span>
+        </button>
+        <button class="icon-button" id="history-toggle" type="button" aria-haspopup="dialog" hidden>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4 7h16M4 12h10M4 17h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
           </svg>
           <span>Historique</span>
         </button>
-        <button class="icon-button icon-button--accent" id="new-chat" type="button">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M12 5v14M5 12h14"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-            />
+        <button class="icon-button icon-button--accent" id="new-chat" type="button" hidden>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
           </svg>
           <span>Nouveau</span>
         </button>
       </div>
     </header>
 
-    <div class="history-scrim" id="history-scrim" hidden></div>
+    <div class="intro" id="intro" role="dialog" aria-modal="true" aria-label="Ouverture de DENTSU DARK AI">
+      <div class="intro-inner">
+        <div class="intro-stage">
+          <span class="intro-orbit" aria-hidden="true"></span>
+          <span class="intro-ball" id="intro-ball" aria-hidden="true"><i></i></span>
+          <span class="intro-shine" aria-hidden="true"></span>
+        </div>
 
-    <aside
-      class="history-panel"
-      id="history-panel"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="history-title"
-      hidden
-    >
-      <div class="history-head">
-        <h2 id="history-title">Historique</h2>
-        <button class="icon-button icon-button--quiet" id="history-close" type="button" aria-label="Fermer l’historique">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="m6 6 12 12M18 6 6 18"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-            />
-          </svg>
-        </button>
+        <h1 class="intro-title" id="intro-title">
+          <span class="intro-line"><span>Welcome</span></span>
+          <span class="intro-line intro-line--accent"><span>to Dark IA</span></span>
+        </h1>
+
+        <div class="intro-loader" id="intro-loader" aria-hidden="true">
+          <span class="intro-ring"></span>
+          <span class="intro-ring intro-ring--delay"></span>
+          <span class="intro-dot"></span>
+        </div>
+
+        <p class="intro-status" id="intro-status">Initialisation de DENTSU</p>
+        <p class="intro-meta">Version 1.0 · NatsuTech’s / Alva’sDev</p>
       </div>
-      <nav class="history-list" id="history" aria-label="Conversations enregistrées"></nav>
-      <p class="history-note">
-        Les conversations restent dans ce navigateur. Rien n’est envoyé ailleurs qu’au service IA.
-      </p>
-    </aside>
+    </div>
 
     <main class="app" id="app">
       <section class="home" id="home" aria-label="Accueil">
-        <div class="hero">
-          <div class="hero-mark reveal" data-reveal>
-            <span class="mark-halo" aria-hidden="true"></span>
+        <div class="home-inner">
+          <div class="hero">
+            <div class="hero-mark reveal" data-reveal>
+              <span class="mark-halo" aria-hidden="true"></span>
+              <span id="hero-logo"></span>
+            </div>
 
-            <svg
-              class="ddi"
-              viewBox="0 0 128 128"
-              role="img"
-              aria-label="Logo DDI de DENTSU DARK AI"
-            >
-              <defs>
-                <linearGradient id="ddiFill" x1="14" y1="26" x2="112" y2="104" gradientUnits="userSpaceOnUse">
-                  <stop offset="0" stop-color="#FFD79A" />
-                  <stop offset="0.34" stop-color="#FF7A45" />
-                  <stop offset="0.68" stop-color="#E51F45" />
-                  <stop offset="1" stop-color="#8E124A" />
-                </linearGradient>
-                <linearGradient id="ddiTile" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0" stop-color="#161821" />
-                  <stop offset="1" stop-color="#0A0B10" />
-                </linearGradient>
-                <linearGradient id="ddiSheen" x1="0" y1="0" x2="0.4" y2="1">
-                  <stop offset="0" stop-color="#ffffff" stop-opacity="0.16" />
-                  <stop offset="0.55" stop-color="#ffffff" stop-opacity="0" />
-                </linearGradient>
-                <filter id="ddiGlow" x="-45%" y="-45%" width="190%" height="190%">
-                  <feGaussianBlur stdDeviation="7" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-              </defs>
-
-              <rect x="4" y="4" width="120" height="120" rx="34" fill="url(#ddiTile)" />
-              <rect
-                x="4"
-                y="4"
-                width="120"
-                height="120"
-                rx="34"
-                fill="none"
-                stroke="#ffffff"
-                stroke-opacity="0.1"
-              />
-              <rect x="8" y="8" width="112" height="112" rx="30" fill="url(#ddiSheen)" />
-
-              <g class="ddi-letters" fill="url(#ddiFill)" fill-rule="evenodd" filter="url(#ddiGlow)">
-                <path d="M20 36h12a23 23 0 0 1 0 46H20V36Zm8 9v28h4a14 14 0 0 0 0-28h-4Z" />
-                <path d="M59 36h12a23 23 0 0 1 0 46H59V36Zm8 9v28h4a14 14 0 0 0 0-28h-4Z" />
-                <rect x="98" y="36" width="10" height="46" rx="5" />
-              </g>
-            </svg>
-          </div>
-
-          <div class="hero-copy">
-            <h1 class="reveal" data-reveal>
-              Un projet à coder&nbsp;?<br />
-              <span class="hero-line">Décris-le, je m’en occupe.</span>
+            <h1 class="hero-title reveal" data-reveal>
+              Qu’est-ce qu’on construit&nbsp;<span class="hero-line">aujourd’hui&nbsp;?</span>
             </h1>
             <p class="hero-sub reveal" data-reveal data-delay="1">
-              DENTSU écrit du code web, des scripts et des outils, explique ce qu’il fait et
-              génère des images. Tu peux commencer par une phrase.
+              DENTSU écrit du code, explique, corrige et génère des images. Une phrase suffit pour
+              commencer.
             </p>
+          </div>
+
+          <div class="hero-composer reveal" data-reveal data-delay="1">
+            <form class="composer composer--hero" id="hero-form">
+              <label class="sr-only" for="hero-input">Ta demande</label>
+              <textarea
+                id="hero-input"
+                rows="1"
+                maxlength="6000"
+                placeholder="Décris ton projet, ton bug ou ton idée…"
+                autocomplete="off"
+              ></textarea>
+
+              <div class="composer-bar">
+                <div class="mode-switch" role="radiogroup" aria-label="Mode de réponse">
+                  <button type="button" class="mode" data-mode="chat" role="radio" aria-checked="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.6 4v-4A2.5 2.5 0 0 1 4 13.5v-7Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                    </svg>
+                    Discussion
+                  </button>
+                  <button type="button" class="mode" data-mode="image" role="radio" aria-checked="false">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <rect x="3.5" y="4.5" width="17" height="15" rx="3" stroke="currentColor" stroke-width="1.6" />
+                      <circle cx="9" cy="10" r="1.6" fill="currentColor" />
+                      <path d="m4.5 17 4.6-4.2 3.3 2.9 2.6-2.2 4.5 3.9" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                    </svg>
+                    Image
+                  </button>
+                </div>
+
+                <button class="send send--hero" id="hero-send" type="submit" aria-label="Envoyer la demande" disabled>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M5 12h13M12 5.5 18.5 12 12 18.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
+              </div>
+            </form>
+
+            <p class="hero-hint" id="hero-hint">
+              Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne
+            </p>
+
+            <div class="install-note" id="install-note" hidden>
+              <button type="button" class="install-note-button" id="install-note-button">
+                <span class="install-note-icon" aria-hidden="true">↓</span>
+                Installer DENTSU sur cet appareil
+              </button>
+              <p class="install-note-copy">
+                Application légère, sans store : Android, iPhone, Windows, macOS ou Linux.
+              </p>
+            </div>
+          </div>
+
+          <div class="suggestions reveal" data-reveal data-delay="2" aria-label="Exemples de demandes">
+            <button type="button" class="suggestion" data-prompt="Crée une page de connexion en HTML et CSS, moderne et responsive.">
+              Page de connexion
+            </button>
+            <button type="button" class="suggestion" data-prompt="Écris un script Python qui trie les fichiers d’un dossier par extension.">
+              Script Python
+            </button>
+            <button type="button" class="suggestion" data-prompt="Explique-moi les tableaux en JavaScript avec un exemple simple.">
+              Bases JavaScript
+            </button>
+            <button type="button" class="suggestion" data-mode="image" data-prompt="Un logo minimaliste bleu glacé pour une application d’intelligence artificielle, fond sombre.">
+              Générer un logo
+            </button>
           </div>
         </div>
 
-        <div class="abilities" aria-label="Ce que DENTSU sait faire">
-          <article class="ability reveal" data-reveal>
-            <span class="ability-index" aria-hidden="true">01</span>
-            <h2>Sites et interfaces</h2>
-            <p>
-              HTML, CSS, JavaScript, React : une page complète ou un composant précis, avec le
-              code prêt à copier.
-            </p>
+        <div class="features">
+          <article class="feature reveal" data-reveal>
+            <h2>Code web complet</h2>
+            <p>HTML, CSS, JavaScript, React : la page entière ou le composant précis, prêt à copier.</p>
           </article>
-          <article class="ability reveal" data-reveal>
-            <span class="ability-index" aria-hidden="true">02</span>
+          <article class="feature reveal" data-reveal>
             <h2>Scripts et terminal</h2>
-            <p>
-              Des commandes bash, Python ou Node expliquées pas à pas, avec les erreurs courantes
-              et leur correction.
-            </p>
+            <p>Bash, Python, Node : les commandes, les prérequis et les erreurs expliquées.</p>
           </article>
-          <article class="ability reveal" data-reveal>
-            <span class="ability-index" aria-hidden="true">03</span>
-            <h2>Images générées</h2>
-            <p>
-              Passe en mode Image, décris la scène : DENTSU la dessine avec FLUX et te donne le
-              fichier.
-            </p>
-          </article>
-          <article class="ability reveal" data-reveal>
-            <span class="ability-index" aria-hidden="true">04</span>
-            <h2>Explications claires</h2>
-            <p>
-              Une notion, un bug, un choix d’architecture : le raisonnement est visible, la
-              réponse reste courte.
-            </p>
+          <article class="feature reveal" data-reveal>
+            <h2>Images par FLUX</h2>
+            <p>Décris une scène en mode Image, télécharge le résultat en un clic.</p>
           </article>
         </div>
 
         <footer class="home-footer reveal" data-reveal>
           <p>
-            DENTSU DARK AI — NatsuTech’s / Alva’sDev, Congo.
-            <span class="footer-note">Le code est écrit ici, pas exécuté sur un serveur.</span>
+            DENTSU DARK AI · version 1.0
+            <span class="footer-note">Développé par NatsuTech’s / Alva’sDev — Congo.</span>
           </p>
-          <div class="home-links">
-            <a href="https://wa.me/242053323191?text=Salut%20NatsuTech%20je%20veux%20mon%20DARK%20IA" target="_blank" rel="noopener noreferrer">WhatsApp</a>
-            <a href="https://t.me/Natsu_or_Dentsu" target="_blank" rel="noopener noreferrer">Telegram</a>
-          </div>
+          <button class="footer-link" id="about-footer" type="button">À propos et mentions</button>
         </footer>
       </section>
 
@@ -221,7 +275,16 @@
       </section>
     </main>
 
-    <div class="composer-dock" id="composer-dock">
+    <div class="loading" id="loading" hidden role="status" aria-live="polite">
+      <div class="loading-inner">
+        <span class="loading-logo" id="loading-logo"></span>
+        <p class="loading-title" id="loading-title">DENTSU prépare la réponse</p>
+        <div class="loading-track" aria-hidden="true"><span></span></div>
+        <p class="loading-step" id="loading-step">Ouverture de la conversation</p>
+      </div>
+    </div>
+
+    <div class="composer-dock" id="composer-dock" hidden>
       <div class="composer-inner">
         <form class="composer" id="chat-form">
           <label class="sr-only" for="message-input">Ton message</label>
@@ -229,7 +292,7 @@
             id="message-input"
             rows="1"
             maxlength="6000"
-            placeholder="Décris ce que tu veux construire…"
+            placeholder="Écris ta question…"
             autocomplete="off"
           ></textarea>
 
@@ -237,12 +300,7 @@
             <div class="mode-switch" role="radiogroup" aria-label="Mode de réponse">
               <button type="button" class="mode" data-mode="chat" role="radio" aria-checked="true">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path
-                    d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.6 4v-4A2.5 2.5 0 0 1 4 13.5v-7Z"
-                    stroke="currentColor"
-                    stroke-width="1.6"
-                    stroke-linejoin="round"
-                  />
+                  <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.6 4v-4A2.5 2.5 0 0 1 4 13.5v-7Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
                 </svg>
                 Discussion
               </button>
@@ -260,27 +318,139 @@
               <span class="counter" id="character-count">0 / 6000</span>
               <button class="send" id="send-button" type="submit" aria-label="Envoyer le message" disabled>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path
-                    d="M5 12h13M12 5.5 18.5 12 12 18.5"
-                    stroke="currentColor"
-                    stroke-width="1.9"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  />
+                  <path d="M5 12h13M12 5.5 18.5 12 12 18.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
                 </svg>
               </button>
             </div>
           </div>
         </form>
-
-        <p class="composer-hint" id="composer-hint">
-          Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne
-        </p>
+        <p class="composer-hint" id="composer-hint">Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne</p>
       </div>
     </div>
 
+    <div class="history-scrim" id="history-scrim" hidden></div>
+
+    <aside
+      class="history-panel"
+      id="history-panel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="history-title"
+      hidden
+    >
+      <div class="history-head">
+        <h2 id="history-title">Historique</h2>
+        <button class="icon-button icon-button--quiet" id="history-close" type="button" aria-label="Fermer l’historique">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+      <nav class="history-list" id="history" aria-label="Conversations enregistrées"></nav>
+      <p class="history-note">Les conversations restent dans ce navigateur, sur cet appareil.</p>
+    </aside>
+
+    <div class="sheet-scrim" id="about-scrim" hidden></div>
+
+    <aside
+      class="about-panel"
+      id="about-panel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="about-title"
+      hidden
+    >
+      <div class="about-head">
+        <span class="about-logo" id="about-logo"></span>
+        <div class="about-heading">
+          <h2 id="about-title">DENTSU DARK AI</h2>
+          <p>Assistant IA · version 1.0</p>
+        </div>
+        <button class="icon-button icon-button--quiet" id="about-close" type="button" aria-label="Fermer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="about-body">
+        <dl class="about-facts">
+          <div>
+            <dt>Nom</dt>
+            <dd>DENTSU DARK AI</dd>
+          </div>
+          <div>
+            <dt>Version</dt>
+            <dd>1.0 — release officielle</dd>
+          </div>
+          <div>
+            <dt>Développement</dt>
+            <dd>NatsuTech’s / Alva’sDev</dd>
+          </div>
+          <div>
+            <dt>Modèles</dt>
+            <dd class="about-mono">GLM 4.7 · Qwen Coder · Llama 3.3 · FLUX</dd>
+          </div>
+          <div>
+            <dt>Plateformes</dt>
+            <dd>Web, Android, iOS, Windows, macOS, Linux</dd>
+          </div>
+        </dl>
+
+        <div class="about-block">
+          <h3>Application installable</h3>
+          <p>
+            DENTSU s’installe depuis le navigateur, sans passer par un store. Le bouton
+            <strong>Installer</strong> apparaît quand l’appareil le permet. Sur iPhone, utilise
+            Safari → Partager → « Sur l’écran d’accueil ».
+          </p>
+          <button class="about-install" id="about-install" type="button" hidden>
+            Installer l’application
+          </button>
+        </div>
+
+        <div class="about-block">
+          <h3>Droits d’auteur</h3>
+          <p>
+            © 2026 DENTSU DARK AI — NatsuTech’s / Alva’sDev. Tous droits réservés.
+          </p>
+          <p class="about-legal">
+            Cette application et son identité (nom, logo DDI, interface, code source) sont
+            officielles. Toute reproduction, modification, redistribution ou revente sans
+            autorisation écrite est interdite. Le contournement de cette règle engage la
+            responsabilité de son auteur.
+          </p>
+        </div>
+
+        <div class="about-block">
+          <h3>Signaler un problème</h3>
+          <p>Un bug, une réponse incorrecte ou une demande de retrait : écris à l’équipe.</p>
+          <div class="about-links">
+            <a href="https://wa.me/242053323191?text=Salut%20NatsuTech%2C%20je%20viens%20de%20DENTSU%20DARK%20AI" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+            <a href="https://t.me/Natsu_or_Dentsu" target="_blank" rel="noopener noreferrer">Telegram</a>
+            <a href="https://github.com/natsu-242dev/dentsu-dark-ai" target="_blank" rel="noopener noreferrer">Code source</a>
+          </div>
+        </div>
+
+        <div class="about-block">
+          <h3>Confidentialité</h3>
+          <p class="about-legal">
+            Les conversations sont stockées dans ton navigateur. Les messages envoyés sont
+            transmis au service d’IA pour produire la réponse. Aucun compte n’est créé, aucune
+            donnée n’est revendue.
+          </p>
+        </div>
+      </div>
+    </aside>
+
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-    <script src="/app.js" defer></script>
+    <div class="ios-tip" id="ios-tip" hidden>
+      <p>
+        Sur iPhone ou iPad : bouton <strong>Partager</strong> dans Safari, puis
+        <strong>Sur l’écran d’accueil</strong>.
+      </p>
+      <button type="button" id="ios-tip-close" aria-label="Fermer">Compris</button>
+    </div>
   </body>
 </html>

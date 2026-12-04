@@ -11,11 +11,14 @@ const MAX_CONTEXT_MESSAGES = 14;
 const $ = (id) => document.getElementById(id);
 
 const els = {
-  app: $('app'),
   home: $('home'),
   chat: $('chat'),
   chatScroll: $('chat-scroll'),
   messages: $('messages'),
+  heroForm: $('hero-form'),
+  heroInput: $('hero-input'),
+  heroSend: $('hero-send'),
+  heroHint: $('hero-hint'),
   form: $('chat-form'),
   input: $('message-input'),
   send: $('send-button'),
@@ -29,7 +32,15 @@ const els = {
   historyPanel: $('history-panel'),
   historyScrim: $('history-scrim'),
   historyList: $('history'),
-  toast: $('toast')
+  aboutPanel: $('about-panel'),
+  aboutScrim: $('about-scrim'),
+  installButton: $('install-button'),
+  installNote: $('install-note'),
+  aboutInstall: $('about-install'),
+  loading: $('loading'),
+  loadingStep: $('loading-step'),
+  toast: $('toast'),
+  iosTip: $('ios-tip')
 };
 
 const state = {
@@ -94,7 +105,6 @@ function writeConversations(conversations) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
   } catch {
-    // Quota dépassé : on retire les images des anciennes conversations.
     const light = conversations.map((conversation) => ({
       ...conversation,
       messages: conversation.messages.map((message) =>
@@ -342,7 +352,7 @@ function markdownToBlocks(text) {
       continue;
     }
 
-    if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line) && !/^\s*-{3,}\s*$/.test(lines[i + 1] || '')) {
+    if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line)) {
       blocks.push(el('hr'));
       i += 1;
       continue;
@@ -433,7 +443,6 @@ function markdownToBlocks(text) {
 
     const buffer = [];
     while (i < lines.length && lines[i].trim() && (buffer.length === 0 || !isBlockStart(lines[i]))) {
-      if (buffer.length > 0 && /^\s*(?:---|\*\*\*|___)\s*$/.test(lines[i])) break;
       buffer.push(lines[i].trim());
       i += 1;
     }
@@ -444,9 +453,8 @@ function markdownToBlocks(text) {
 }
 
 function renderMarkdown(text, container = document.createDocumentFragment()) {
-  const target = container;
-  for (const block of markdownToBlocks(text)) target.append(block);
-  return target;
+  for (const block of markdownToBlocks(text)) container.append(block);
+  return container;
 }
 
 /* ---------------- Messages ---------------- */
@@ -552,8 +560,7 @@ function messageActions(message, index) {
   });
   actions.append(copy);
 
-  const isLast = index === state.messages.length - 1;
-  if (isLast) {
+  if (index === state.messages.length - 1) {
     const redo = el('button', 'msg-action');
     redo.type = 'button';
     redo.textContent = 'Régénérer';
@@ -592,6 +599,9 @@ function setView() {
   els.home.hidden = isChat;
   els.chat.hidden = !isChat;
   document.body.classList.toggle('is-chat', isChat);
+  $('composer-dock').hidden = !isChat;
+  $('history-toggle').hidden = !isChat;
+  $('new-chat').hidden = !isChat;
   updateModeUi();
 }
 
@@ -606,10 +616,7 @@ function renderAll() {
 
 function scrollToBottom(smooth = true) {
   window.requestAnimationFrame(() => {
-    els.chatScroll.scrollTo({
-      top: els.chatScroll.scrollHeight,
-      behavior: smooth ? 'smooth' : 'auto'
-    });
+    els.chatScroll.scrollTo({ top: els.chatScroll.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
   });
 }
 
@@ -618,17 +625,23 @@ function nearBottom() {
   return scrollHeight - (scrollTop + clientHeight) < 220;
 }
 
-function updateComposer() {
-  els.count.textContent = `${els.input.value.length} / 6000`;
-  els.input.style.height = 'auto';
-  els.input.style.height = `${Math.min(els.input.scrollHeight, 180)}px`;
-  els.send.disabled = state.busy || !els.input.value.trim();
+function activeInput() {
+  return state.view === 'chat' ? els.input : els.heroInput;
 }
 
-function placeholderForMode() {
-  return state.mode === 'image'
-    ? 'Décris l’image que tu veux générer…'
-    : 'Décris ce que tu veux construire…';
+function activeSend() {
+  return state.view === 'chat' ? els.send : els.heroSend;
+}
+
+function updateComposer() {
+  const input = activeInput();
+  if (!input) return;
+
+  const length = input.value.length;
+  els.count.textContent = `${length} / 6000`;
+  input.style.height = 'auto';
+  input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
+  activeSend().disabled = state.busy || !input.value.trim();
 }
 
 function updateModeUi() {
@@ -636,19 +649,57 @@ function updateModeUi() {
     button.setAttribute('aria-checked', String(button.dataset.mode === state.mode));
   });
 
-  els.input.placeholder = placeholderForMode();
+  els.heroInput.placeholder = 'Décris ton projet, ton bug ou ton idée…';
+  els.input.placeholder = state.mode === 'image' ? 'Décris l’image à générer…' : 'Écris ta question…';
 
   if (state.mode === 'image') {
     els.modelChip.hidden = false;
     els.modelChip.textContent = 'FLUX';
-    els.hint.textContent =
-      'Entrée pour générer · une image par demande, format carré large';
+    els.heroHint.textContent = 'Entrée pour générer · une image par demande';
   } else {
     els.modelChip.hidden = !state.lastModel || !state.messages.length;
     els.modelChip.textContent = state.lastModel || '';
-    els.hint.textContent =
-      'Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne';
+    els.heroHint.textContent = 'Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne';
   }
+}
+
+/* ---------------- Écran de chargement ---------------- */
+
+const LOADING_STEPS = [
+  'Ouverture de la conversation',
+  'Préparation du contexte',
+  'Envoi de ta demande',
+  'Connexion au moteur IA'
+];
+
+let loadingTimers = [];
+
+function showLoading(duration = 1250) {
+  els.loading.hidden = false;
+  els.loading.classList.remove('is-visible');
+  window.requestAnimationFrame(() => els.loading.classList.add('is-visible'));
+
+  loadingTimers.forEach((timer) => window.clearTimeout(timer));
+  loadingTimers = [];
+
+  LOADING_STEPS.forEach((step, index) => {
+    if (index === 0) {
+      els.loadingStep.textContent = step;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      els.loadingStep.textContent = step;
+    }, (duration / LOADING_STEPS.length) * index);
+    loadingTimers.push(timer);
+  });
+}
+
+function hideLoading() {
+  els.loading.classList.remove('is-visible');
+  const timer = window.setTimeout(() => {
+    els.loading.hidden = true;
+  }, 260);
+  loadingTimers.push(timer);
 }
 
 /* ---------------- Indicateur de réflexion ---------------- */
@@ -685,7 +736,6 @@ function startThinking() {
   };
   showStep();
   stepTimer = window.setInterval(showStep, 1500);
-
   scrollToBottom();
 }
 
@@ -745,30 +795,22 @@ async function submit(rawText, options = {}) {
 
   if (!options.reuse) {
     state.messages.push({ role: 'user', content: text, mode });
-    els.input.value = '';
-    updateComposer();
-    els.messages.append(
-      createMessageElement(state.messages[state.messages.length - 1], state.messages.length - 1)
-    );
-  } else {
-    while (els.messages.children.length > state.messages.length) {
-      els.messages.lastElementChild.remove();
-    }
   }
 
   state.view = 'chat';
   state.busy = true;
-  updateComposer();
+  els.heroInput.value = '';
+  els.input.value = '';
   setView();
-  startThinking();
+  updateComposer();
+  renderAll();
   saveConversation();
 
+  startThinking();
+
   try {
-    if (mode === 'image') {
-      await runImage(text);
-    } else {
-      await runChat(text);
-    }
+    if (mode === 'image') await runImage(text);
+    else await runChat();
   } catch (error) {
     stopThinking();
     const message =
@@ -784,7 +826,7 @@ async function submit(rawText, options = {}) {
   }
 }
 
-async function runChat(text) {
+async function runChat() {
   const startedAt = performance.now();
   const data = await postJson('/api/chat', { messages: apiMessages() });
 
@@ -792,9 +834,8 @@ async function runChat(text) {
     throw new Error('DENTSU n’a pas renvoyé de réponse. Réessaie.');
   }
 
-  // On laisse le raisonnement respirer, même quand la réponse arrive vite.
   const elapsed = performance.now() - startedAt;
-  if (elapsed < 900) await wait(900 - elapsed);
+  if (elapsed < 850) await wait(850 - elapsed);
 
   stopThinking();
 
@@ -851,7 +892,7 @@ async function appendAssistant(message, options = {}) {
       block.classList.add('block-in');
       bubble.append(block);
       if (nearBottom()) scrollToBottom(false);
-      await wait(blocks.length > 14 ? 26 : 48);
+      await wait(blocks.length > 14 ? 24 : 44);
     }
   }
 
@@ -887,8 +928,7 @@ function regenerate() {
 function formatDate(timestamp) {
   const date = new Date(timestamp || Date.now());
   const today = new Date();
-  const sameDay = date.toDateString() === today.toDateString();
-  if (sameDay) return 'Aujourd’hui';
+  if (date.toDateString() === today.toDateString()) return 'Aujourd’hui';
 
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
@@ -985,8 +1025,12 @@ function loadConversation(id) {
     /* stockage indisponible */
   }
 
-  renderAll();
-  renderHistory();
+  showLoading(600);
+  window.setTimeout(() => {
+    renderAll();
+    renderHistory();
+    hideLoading();
+  }, 600);
 }
 
 function startNewConversation() {
@@ -994,16 +1038,116 @@ function startNewConversation() {
   state.messages = [];
   state.lastModel = '';
   state.mode = 'chat';
+  state.view = 'home';
   try {
     localStorage.removeItem(ACTIVE_KEY);
   } catch {
     /* stockage indisponible */
   }
-  setView();
+  renderAll();
   renderHistory();
   els.input.value = '';
   updateComposer();
-  els.input.focus({ preventScroll: true });
+  els.heroInput.focus({ preventScroll: true });
+}
+
+function goHome() {
+  state.view = 'home';
+  setView();
+  renderHistory();
+  updateComposer();
+  els.heroInput.focus({ preventScroll: true });
+}
+
+/* ---------------- À propos ---------------- */
+
+let aboutReturnFocus = null;
+
+function openAbout() {
+  aboutReturnFocus = document.activeElement;
+  els.aboutPanel.hidden = false;
+  els.aboutScrim.hidden = false;
+  window.requestAnimationFrame(() => {
+    els.aboutPanel.classList.add('is-open');
+    els.aboutScrim.classList.add('is-visible');
+  });
+  $('about-close').focus();
+}
+
+function closeAbout() {
+  els.aboutPanel.classList.remove('is-open');
+  els.aboutScrim.classList.remove('is-visible');
+  window.setTimeout(() => {
+    els.aboutPanel.hidden = true;
+    els.aboutScrim.hidden = true;
+  }, 280);
+  if (aboutReturnFocus instanceof HTMLElement) aboutReturnFocus.focus();
+}
+
+/* ---------------- Installation (PWA) ---------------- */
+
+const isStandalone = () =>
+  window.matchMedia('(display-mode: standalone)').matches ||
+  window.matchMedia('(display-mode: minimal-ui)').matches ||
+  window.navigator.standalone === true;
+
+const isIos = () =>
+  /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+let deferredPrompt = null;
+
+function updateInstallUi() {
+  const installed = isStandalone();
+  const canPrompt = Boolean(deferredPrompt);
+  const showButton = canPrompt && !installed;
+
+  els.installButton.hidden = !showButton;
+  els.aboutInstall.hidden = !showButton;
+  els.installNote.hidden = installed || !(canPrompt || isIos());
+}
+
+async function triggerInstall() {
+  if (deferredPrompt) {
+    deferredPrompt.prompt();
+    const choice = await deferredPrompt.userChoice.catch(() => null);
+    deferredPrompt = null;
+    if (choice?.outcome === 'accepted') {
+      toast('Installation lancée');
+      closeAbout();
+    } else {
+      toast('Installation annulée');
+    }
+    updateInstallUi();
+    return;
+  }
+
+  if (isIos()) {
+    els.iosTip.hidden = false;
+    return;
+  }
+
+  toast('Utilise le menu du navigateur, puis « Installer l’application »');
+}
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredPrompt = event;
+  updateInstallUi();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredPrompt = null;
+  updateInstallUi();
+  toast('DENTSU est installée');
+});
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      /* le site reste utilisable sans service worker */
+    });
+  });
 }
 
 /* ---------------- Toast ---------------- */
@@ -1019,61 +1163,124 @@ function toast(text) {
 
 /* ---------------- Révélation au scroll ---------------- */
 
-let revealObserver = null;
-
 function setupReveals() {
   const items = [...document.querySelectorAll('.reveal')];
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  if (reduce) {
-    items.forEach((item) => item.classList.add('is-visible'));
-    return;
-  }
 
   if (!('IntersectionObserver' in window)) {
     items.forEach((item) => item.classList.add('is-visible'));
     return;
   }
 
-  revealObserver = new IntersectionObserver(
+  const observer = new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         entry.target.classList.add('is-visible');
-        revealObserver.unobserve(entry.target);
+        observer.unobserve(entry.target);
       }
     },
-    { rootMargin: '0px 0px -8% 0px', threshold: 0.08 }
+    { rootMargin: '0px 0px -6% 0px', threshold: 0.06 }
   );
 
-  const heroItems = items.filter((item) => item.closest('.hero'));
-  heroItems.forEach((item, index) => {
-    item.style.setProperty('--delay', String(index));
-    window.requestAnimationFrame(() => item.classList.add('is-visible'));
+  items.forEach((item, index) => {
+    item.style.setProperty('--delay', String(index % 4));
+    observer.observe(item);
   });
+}
 
-  items
-    .filter((item) => !item.closest('.hero'))
-    .forEach((item, index) => {
-      item.style.setProperty('--delay', String(index % 4));
-      revealObserver.observe(item);
-    });
+/* ---------------- Logos ---------------- */
+
+function injectLogos() {
+  const template = $('brand-logo-template');
+  if (!template) return;
+
+  const clone = (target) => {
+    if (!target) return;
+    const node = template.content.cloneNode(true);
+    const svg = node.querySelector('svg');
+    if (svg) svg.removeAttribute('id');
+    target.replaceChildren(node);
+  };
+
+  clone($('hero-logo'));
+  clone($('loading-logo'));
+  clone($('about-logo'));
+}
+
+/* ---------------- Introduction ---------------- */
+
+const INTRO_KEY = 'dentsu-dark-ai.intro.v2';
+
+function playIntro() {
+  const intro = $('intro');
+  if (!intro) return;
+
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const seen = (() => {
+    try {
+      return sessionStorage.getItem(INTRO_KEY) === '1';
+    } catch {
+      return false;
+    }
+  })();
+
+  if (seen) {
+    intro.remove();
+    return;
+  }
+
+  const status = $('intro-status');
+  const steps = ['Initialisation de DENTSU', 'Connexion au moteur', 'Prêt'];
+  let index = 0;
+
+  const stepTimer = window.setInterval(() => {
+    index = Math.min(index + 1, steps.length - 1);
+    if (status) status.textContent = steps[index];
+  }, 760);
+
+  const finish = () => {
+    window.clearInterval(stepTimer);
+    intro.classList.add('is-done');
+    try {
+      sessionStorage.setItem(INTRO_KEY, '1');
+    } catch {
+      /* stockage indisponible */
+    }
+    window.setTimeout(() => intro.remove(), 700);
+  };
+
+  window.setTimeout(finish, reduce ? 700 : 2750);
+
+  intro.addEventListener('click', () => {
+    if (reduce) finish();
+  });
 }
 
 /* ---------------- Événements ---------------- */
+
+els.heroForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const text = els.heroInput.value.trim();
+  if (!text || state.busy) return;
+  showLoading(1100);
+  submit(text);
+});
 
 els.form.addEventListener('submit', (event) => {
   event.preventDefault();
   submit(els.input.value);
 });
 
-els.input.addEventListener('input', updateComposer);
+[els.heroInput, els.input].forEach((input) => {
+  input.addEventListener('input', updateComposer);
 
-els.input.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && !event.shiftKey) {
-    event.preventDefault();
-    if (els.input.value.trim() && !state.busy) els.form.requestSubmit();
-  }
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      const form = input === els.heroInput ? els.heroForm : els.form;
+      if (input.value.trim() && !state.busy) form.requestSubmit();
+    }
+  });
 });
 
 document.querySelectorAll('.mode').forEach((button) => {
@@ -1081,17 +1288,46 @@ document.querySelectorAll('.mode').forEach((button) => {
     if (state.busy) return;
     state.mode = button.dataset.mode === 'image' ? 'image' : 'chat';
     updateModeUi();
-    els.input.focus({ preventScroll: true });
+    activeInput().focus({ preventScroll: true });
   });
 });
 
+document.querySelectorAll('[data-prompt]').forEach((button) => {
+  button.addEventListener('click', () => {
+    const prompt = button.dataset.prompt || '';
+    state.mode = button.dataset.mode === 'image' ? 'image' : 'chat';
+    updateModeUi();
+    els.heroInput.value = prompt;
+    updateComposer();
+    showLoading(1000);
+    submit(prompt);
+  });
+});
+
+$('back-home').addEventListener('click', goHome);
 $('new-chat').addEventListener('click', startNewConversation);
 $('history-toggle').addEventListener('click', openHistory);
 $('history-close').addEventListener('click', closeHistory);
 els.historyScrim.addEventListener('click', closeHistory);
 
+$('about-button').addEventListener('click', openAbout);
+$('about-footer').addEventListener('click', openAbout);
+$('about-close').addEventListener('click', closeAbout);
+els.aboutScrim.addEventListener('click', closeAbout);
+
+[els.installButton, els.aboutInstall, $('install-note-button')].forEach((button) => {
+  if (button) button.addEventListener('click', triggerInstall);
+});
+
+$('ios-tip-close').addEventListener('click', () => {
+  els.iosTip.hidden = true;
+});
+
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !els.historyPanel.hidden) closeHistory();
+  if (event.key !== 'Escape') return;
+  if (!els.aboutPanel.hidden) closeAbout();
+  if (!els.historyPanel.hidden) closeHistory();
+  if (!els.iosTip.hidden) els.iosTip.hidden = true;
 });
 
 els.chatScroll.addEventListener('scroll', () => {
@@ -1100,18 +1336,35 @@ els.chatScroll.addEventListener('scroll', () => {
 
 /* ---------------- Démarrage ---------------- */
 
+document.documentElement.classList.add('js');
+injectLogos();
 setupReveals();
 renderHistory();
-updateModeUi();
+updateInstallUi();
+setView();
+playIntro();
+
+const params = new URLSearchParams(window.location.search);
+
+if (params.get('new') === '1') {
+  startNewConversation();
+  params.delete('new');
+  const clean = params.toString();
+  window.history.replaceState({}, '', clean ? `/?${clean}` : '/');
+}
 
 const saved = state.conversations.find((item) => item.id === state.activeId);
 if (saved) {
-  loadConversation(saved.id);
+  state.activeId = saved.id;
+  state.messages = saved.messages.slice(-MAX_SAVED_MESSAGES);
+  state.view = 'chat';
+  renderAll();
+  renderHistory();
 } else {
   state.activeId = null;
   state.messages = [];
-  renderAll();
-  els.chatScroll.dataset.stick = 'true';
+  state.view = 'home';
+  setView();
 }
 
 updateComposer();

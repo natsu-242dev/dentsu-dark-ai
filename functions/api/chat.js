@@ -1,20 +1,20 @@
 const MODELS = [
   {
-    id: '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b',
-    name: 'DeepSeek R1',
-    maxTokens: 2000,
-    temperature: 0.6
+    id: '@cf/zai-org/glm-4.7-flash',
+    name: 'GLM 4.7',
+    maxTokens: 2400,
+    temperature: 0.55
   },
   {
     id: '@cf/qwen/qwen2.5-coder-32b-instruct',
     name: 'Qwen Coder',
-    maxTokens: 2000,
+    maxTokens: 2400,
     temperature: 0.4
   },
   {
     id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
     name: 'Llama 3.3',
-    maxTokens: 1600,
+    maxTokens: 1800,
     temperature: 0.5
   }
 ];
@@ -24,7 +24,7 @@ const MAX_MESSAGE_LENGTH = 6000;
 const MAX_CONTEXT_LENGTH = 26000;
 const TIMEOUT_MS = 55000;
 
-const SYSTEM_PROMPT = `Tu es DENTSU, l’assistant de DENTSU DARK AI, créé par NatsuTech's / Alva'sDev au Congo.
+const SYSTEM_PROMPT = `Tu es DENTSU, l’assistant de DENTSU DARK AI, créé par NatsuTech's / Alva'sDev au Congo. Version 1.0.
 
 Tu es un ingénieur logiciel et un assistant généraliste de haut niveau. Tu écris du code web (HTML, CSS, JavaScript, TypeScript, React), des scripts (Python, Node, bash), des requêtes SQL, des configurations et des outils en ligne de commande.
 
@@ -41,7 +41,9 @@ Limites à respecter honnêtement :
 - Tu n’as pas accès au web, aux fichiers de la personne, ni à son terminal. Tu ne peux pas exécuter, tester, déployer ou publier du code.
 - Tu ne peux pas générer d’images dans cette conversation : le site a un mode Image séparé, propulsé par FLUX. Si on te demande une image, explique-le et propose un prompt précis à utiliser dans ce mode.
 - N’invente jamais de sources, de résultats de test ou d’actions effectuées.
-- Refuse brièvement les demandes qui faciliteraient un préjudice réel et propose une alternative sûre.`;
+- Refuse brièvement les demandes qui faciliteraient un préjudice réel et propose une alternative sûre.
+
+Quand tu donnes du code, mets-le dans un bloc \`\`\` avec le langage sur la première ligne.`;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -180,7 +182,7 @@ export async function onRequestPost(context) {
       const raw = textFrom(result);
       const structuredReasoning = reasoningFrom(result);
       const { reasoning, reply } = splitReasoning(raw);
-      const finalReply = reply || reasoning;
+      const finalReply = (reply || reasoning).trim();
 
       if (!finalReply) {
         lastError = 'empty';
