@@ -1327,6 +1327,18 @@ async function applyUpdate() {
   window.location.replace(url.toString());
 }
 
+/* Décide quoi faire face à la version publiée :
+   - 'current' : rien à faire ;
+   - 'refresh' : nouveau build, même numéro (silencieux) ;
+   - 'update'  : nouveau numéro, on propose/applique la mise à jour. */
+function decideUpdate({ current, latest, build, seen }) {
+  if (!latest) return 'current';
+  if (latest !== current) return 'update';
+  if (!build || build === 'local') return 'current';
+  if (build === seen) return 'current';
+  return 'refresh';
+}
+
 async function checkForUpdates({ manual = false } = {}) {
   if (updateApplying) return 'applying';
 
@@ -1353,31 +1365,31 @@ async function checkForUpdates({ manual = false } = {}) {
     return 'unknown';
   }
 
-  const seenBuild = readSeenBuild();
-  const sameVersion = latest === APP_VERSION;
-  const sameBuild = !build || build === 'local' || build === seenBuild;
+  const decision = decideUpdate({ current: APP_VERSION, latest, build, seen: readSeenBuild() });
 
-  if (sameVersion && sameBuild) {
+  if (decision === 'current') {
+    swRegistration?.update().catch(() => {});
     setUpdateStatus(`Version ${APP_VERSION} · à jour`);
     if (manual) toast('DENTSU est déjà à jour');
     return 'current';
   }
 
-  pendingUpdate = sameVersion ? '' : latest;
-  writeSeenBuild(build);
-  setUpdateStatus(`Nouvelle version ${latest} disponible`);
-  showUpdatePill(pendingUpdate);
-
-  swRegistration?.update().catch(() => {});
-
-  // Application installée : on applique dès que l'écran d'accueil est visible,
-  // jamais pendant une réponse, et seulement si le numéro de version a changé
-  // (évite un rechargement inutile à chaque ouverture).
-  if (!pendingUpdate) {
-    if (manual) toast('DENTSU est déjà à jour');
+  // Nouveau code déployé mais même numéro de version : le service worker
+  // récupère les fichiers en arrière-plan, sans pastille ni rechargement.
+  if (decision === 'refresh') {
+    swRegistration?.update().catch(() => {});
+    setUpdateStatus(`Version ${APP_VERSION} · à jour`);
+    if (manual) toast('DENTSU est à jour');
     return 'current';
   }
 
+  pendingUpdate = latest;
+  setUpdateStatus(`Mise à jour ${latest} disponible`);
+  showUpdatePill(latest);
+  swRegistration?.update().catch(() => {});
+
+  // Application installée : on applique dès que l'écran d'accueil est visible,
+  // jamais pendant une réponse.
   if (isStandalone() && !state.busy && state.view === 'home') {
     window.setTimeout(() => {
       if (!state.busy && state.view === 'home' && !document.hidden) applyUpdate();
