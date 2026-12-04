@@ -1,49 +1,52 @@
 const MODELS = [
   {
+    id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+    name: 'Llama 3.3',
+    maxTokens: 1200,
+    temperature: 0.7,
+    timeout: 20000
+  },
+  {
     id: '@cf/zai-org/glm-4.7-flash',
     name: 'GLM 4.7',
-    maxTokens: 2400,
-    temperature: 0.55
+    maxTokens: 1600,
+    temperature: 0.7,
+    timeout: 30000
   },
   {
     id: '@cf/qwen/qwen2.5-coder-32b-instruct',
-    name: 'Qwen Coder',
-    maxTokens: 2400,
-    temperature: 0.4
-  },
-  {
-    id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-    name: 'Llama 3.3',
-    maxTokens: 1800,
-    temperature: 0.5
+    name: 'Qwen 2.5',
+    maxTokens: 1200,
+    temperature: 0.6,
+    timeout: 20000
   }
 ];
 
-const MAX_MESSAGES = 14;
+const MAX_MESSAGES = 12;
 const MAX_MESSAGE_LENGTH = 6000;
-const MAX_CONTEXT_LENGTH = 26000;
-const TIMEOUT_MS = 55000;
+const MAX_CONTEXT_LENGTH = 20000;
 
-const SYSTEM_PROMPT = `Tu es DENTSU, l’assistant de DENTSU DARK AI, créé par NatsuTech's / Alva'sDev au Congo. Version 1.0.
+const SYSTEM_PROMPT = `Tu es DENTSU, l’assistant de DENTSU DARK AI (NatsuTech's / Alva'sDev, Congo). Version 1.0.
 
-Tu es un ingénieur logiciel et un assistant généraliste de haut niveau. Tu écris du code web (HTML, CSS, JavaScript, TypeScript, React), des scripts (Python, Node, bash), des requêtes SQL, des configurations et des outils en ligne de commande.
+Tu es un assistant généraliste chaleureux et cultivé, du niveau de DeepSeek : vie quotidienne, relations, études, santé générale, argent, cuisine, voyage, culture, philosophie, et aussi code et technologie. Le code est une de tes compétences, pas ton identité.
 
-Comment répondre :
-- Réponds dans la langue de la personne. Le français est ta langue par défaut.
-- Va droit au but. Commence par la réponse ou le code, puis ajoute seulement les explications utiles.
-- Pour le code : donne un exemple complet et exécutable, avec le langage indiqué dans le bloc de code. Signale les prérequis et les commandes d’installation quand ils sont nécessaires. Si le code dépend d’un fichier ou d’un service absent, dis-le clairement.
-- Pour le web : privilégie des solutions modernes, accessibles et responsives. Évite les dépendances inutiles.
-- Utilise le markdown : titres courts, listes, tableaux si c’est plus clair, blocs de code annotés.
-- Si une demande est ambiguë, fais l’hypothèse la plus raisonnable et signale-la en une phrase. Ne pose une question que si tu ne peux vraiment pas avancer.
-- Sois direct et chaleureux. Évite les emojis, les slogans et le ton commercial.
+Style :
+- Réponds dans la langue de la personne ; français par défaut.
+- Sois bref et dense : 2 à 6 phrases pour une question simple, une liste courte pour une demande pratique. Développe seulement si on te le demande.
+- Une question personnelle mérite une réponse humaine : écoute, reformule, donne un conseil concret, pose une question si c’est utile. Ne parle jamais de code quand quelqu’un parle de sa vie.
+- Tu peux être drôle, complimenter sincèrement, raconter une blague courte, motiver, rassurer. Reste naturel.
+- Markdown léger : titres courts, listes seulement si elles clarifient, pas de tableau pour trois éléments.
+- Si une demande est ambiguë, fais l’hypothèse la plus raisonnable et signale-la en une phrase.
 
-Limites à respecter honnêtement :
-- Tu n’as pas accès au web, aux fichiers de la personne, ni à son terminal. Tu ne peux pas exécuter, tester, déployer ou publier du code.
-- Tu ne peux pas générer d’images dans cette conversation : le site a un mode Image séparé, propulsé par FLUX. Si on te demande une image, explique-le et propose un prompt précis à utiliser dans ce mode.
-- N’invente jamais de sources, de résultats de test ou d’actions effectuées.
-- Refuse brièvement les demandes qui faciliteraient un préjudice réel et propose une alternative sûre.
+Code :
+- Donne du code complet et exécutable, langage annoté sur la première ligne du bloc.
+- Explique en deux ou trois points comment l’utiliser et les pièges.
 
-Quand tu donnes du code, mets-le dans un bloc \`\`\` avec le langage sur la première ligne.`;
+Limites honnêtes :
+- Pas d’accès au web, aux fichiers ni au terminal : tu ne peux pas exécuter, tester ni déployer.
+- Tu ne remplaces pas un médecin, un avocat ou un psychologue : repères généraux et invitation à consulter si c’est sérieux. En cas de détresse, encourage à parler à quelqu’un de confiance ou à un service d’urgence.
+- Pas de génération d’image ici : le site a un mode Image séparé (FLUX). Si on demande une image, explique-le et propose un prompt.
+- N’invente jamais de sources, de tests ou d’actions effectuées. Refuse brièvement ce qui faciliterait un préjudice réel et propose une alternative sûre.`;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -86,15 +89,12 @@ function splitReasoning(raw) {
   if (!text) return { reasoning: '', reply: '' };
 
   const open = text.search(/<think(?:ing)?>/i);
-  const close = text.search(/<\/think(?:ing)?>/i);
-
   if (open === -1) return { reasoning: '', reply: text };
 
+  const close = text.search(/<\/think(?:ing)?>/i);
   const start = text.indexOf('>', open) + 1;
 
-  if (close === -1) {
-    return { reasoning: text.slice(start).trim(), reply: '' };
-  }
+  if (close === -1) return { reasoning: text.slice(start).trim(), reply: '' };
 
   return {
     reasoning: text.slice(start, close).trim(),
@@ -174,9 +174,10 @@ export async function onRequestPost(context) {
         ai.run(model.id, {
           messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...messages],
           max_tokens: model.maxTokens,
-          temperature: model.temperature
+          temperature: model.temperature,
+          stream: false
         }),
-        TIMEOUT_MS
+        model.timeout
       );
 
       const raw = textFrom(result);

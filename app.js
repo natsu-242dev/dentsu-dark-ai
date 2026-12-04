@@ -821,7 +821,7 @@ async function runChat() {
   }
 
   const elapsed = performance.now() - startedAt;
-  if (elapsed < 850) await wait(850 - elapsed);
+  if (elapsed < 200) await wait(200 - elapsed);
 
   stopThinking();
 
