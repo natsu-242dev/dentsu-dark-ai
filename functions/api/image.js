@@ -56,7 +56,7 @@ export async function onRequestPost(context) {
     const result = await withTimeout(
       ai.run(IMAGE_MODEL, {
         prompt,
-        seed: Math.floor(Math.random() * 1_000_000)
+        steps: 4
       }),
       TIMEOUT_MS
     );
