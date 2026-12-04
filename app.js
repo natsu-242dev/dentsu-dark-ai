@@ -459,16 +459,6 @@ function renderMarkdown(text, container = document.createDocumentFragment()) {
 
 /* ---------------- Messages ---------------- */
 
-function reasoningBlock(text) {
-  const details = el('details', 'reasoning');
-  const summary = el('summary');
-  summary.textContent = 'Raisonnement de DENTSU';
-  const body = el('div', 'reasoning-body');
-  body.textContent = text.length > 2200 ? `${text.slice(0, 2200).trim()}…` : text;
-  details.append(summary, body);
-  return details;
-}
-
 function imageBlock(message, index) {
   const wrapper = el('div', 'generated');
 
@@ -479,7 +469,7 @@ function imageBlock(message, index) {
     img.loading = 'lazy';
     wrapper.append(img);
   } else {
-    const missing = el('div', 'reasoning-body');
+    const missing = el('div', 'generated-note');
     missing.textContent =
       'Cette image n’est plus conservée dans le navigateur. Tu peux la régénérer.';
     wrapper.append(missing);
@@ -528,7 +518,6 @@ function createMessageElement(message, index, options = {}) {
     return row;
   }
 
-  if (message.reasoning) row.append(reasoningBlock(message.reasoning));
   if (message.image || message.imagePrompt) row.append(imageBlock(message, index));
 
   if (message.content) {
@@ -786,6 +775,9 @@ async function submit(rawText, options = {}) {
 
   const mode = options.mode || state.mode;
 
+  // Quoi qu'il arrive, l'anneau disparaît au plus tard au bout d'une seconde.
+  window.setTimeout(hideLoading, 1000);
+
   if (!options.reuse) {
     state.messages.push({ role: 'user', content: text, mode });
   }
@@ -835,8 +827,7 @@ async function runChat() {
 
   const message = {
     role: 'assistant',
-    content: data.reply.trim(),
-    reasoning: typeof data.reasoning === 'string' ? data.reasoning.trim() : ''
+    content: data.reply.trim()
   };
 
   state.messages.push(message);
@@ -1138,9 +1129,22 @@ window.addEventListener('appinstalled', () => {
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      /* le site reste utilisable sans service worker */
-    });
+    navigator.serviceWorker
+      .register('/sw.js?v=3.1.0')
+      .then((registration) => {
+        // Une nouvelle version prend la main immédiatement.
+        registration.addEventListener('updatefound', () => {
+          registration.installing?.addEventListener('statechange', (event) => {
+            if (event.target.state === 'installed') {
+              navigator.serviceWorker.controller?.postMessage('skip-waiting');
+            }
+          });
+        });
+        registration.update().catch(() => {});
+      })
+      .catch(() => {
+        /* le site reste utilisable sans service worker */
+      });
   });
 }
 
