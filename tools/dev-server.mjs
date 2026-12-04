@@ -39,11 +39,19 @@ createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
   if (url.pathname === '/api/version') {
+    // Même logique qu'en ligne : la version vient de la meta de index.html.
+    const { onRequestGet } = await import('../functions/api/version.js');
+    const response = await onRequestGet({
+      env: {},
+      request: { url: `http://localhost:${PORT}/api/version` }
+    });
+    const payload = await response.json();
+
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store'
     });
-    res.end(JSON.stringify(await versionPayload()));
+    res.end(JSON.stringify({ ...payload, build: 'local', released: 'dev' }));
     return;
   }
 
